@@ -102,13 +102,13 @@ export interface Chaos {
   close(): Promise<void>;
 }
 
-export async function startChaos(targetPort: number): Promise<Chaos> {
+export async function startChaos(targetPort: number, targetHost = "127.0.0.1"): Promise<Chaos> {
   const pairs = new Set<[Socket, Socket]>();
   let stalled = false;
   let refusing = false;
   const server: NetServer = createServer((inbound) => {
     if (refusing) return inbound.destroy();
-    const outbound = connect(targetPort, "127.0.0.1");
+    const outbound = connect(targetPort, targetHost);
     const pair: [Socket, Socket] = [inbound, outbound];
     pairs.add(pair);
     const pipe = (from: Socket, to: Socket) => from.on("data", (d) => { if (!stalled) to.write(d); });
