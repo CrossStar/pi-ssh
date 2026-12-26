@@ -33,8 +33,9 @@ Requires Pi ≥ 1.11. The remote needs a POSIX shell, `bash` and `setsid`. `syst
 
 The footer shows the host, the remote directory and the connection state. The connection is saved in the session, so `/reload` and resuming the session reconnect automatically in the background.
 
-The model gets two additions:
+The model gets three additions:
 
+- **`ssh` tool** (`connect`, `cd`, `status`, `disconnect`). The agent can connect to a host (optionally straight into a directory), change the remote directory or go back to local by itself. It shares one implementation with `/ssh`, needs no prompts for key-based hosts, and runs sequentially so no other tool call races a connection change. The tool description lists the hosts from `~/.ssh/config`.
 - **`bash` `memory` parameter.** Raises the memory limit for a single command, e.g. `"8G"`.
 - **`ssh_job` tool** (`status`, `wait`, `output`, `kill`, `list`). Follows up on a command that outlived a dropped connection.
 

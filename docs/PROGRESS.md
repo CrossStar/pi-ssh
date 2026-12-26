@@ -47,6 +47,8 @@
 - 里程碑 4（moon 故障实测，部分）：经故障代理在 moon 上断网 3 秒、拒绝重连——bash 在 6.5 秒后返回作业 id，网络恢复后 `ssh_job wait` 收齐 12/12 行与退出码 5；随后 2MB 原子写成功、远端大小一致。
 - 测试 34 项，连跑 3 次全过。
 
+- `ssh` 工具（用户要求智能体也能自己连接和 cd）：`connect`（可带 `cwd`，相对路径基于远端 home）/`cd`/`status`/`disconnect`，与 `/ssh` 共用同一套动作函数；`executionMode: "sequential"`，不与其他工具并发；工具描述列出 `~/.ssh/config` 里的主机；失败时抛错让模型看到 isError。`tests/tool.test.ts` 4 项；真实 AgentSession 中模型自己连 moon、cd 到 watermark、跑 bash/ls、断开后 bash 回到本地。测试共 38 项，连跑 3 次全过。
+
 ## 踩过的坑
 
 - **ssh2 快速命令丢退出码**：在 moon 上 3/15 次 `exit` 事件在 exec 回调之前就发出，监听不到。改为读取 `close` 事件的参数（ssh2 会重复携带退出码）。测试里加了 30 次快速命令的回归检查。

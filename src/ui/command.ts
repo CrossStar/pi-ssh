@@ -1,6 +1,7 @@
 // /ssh command, footer status and session persistence.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { AutocompleteItem } from "@earendil-works/pi-tui";
+import { Type, type Static } from "typebox";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -103,6 +104,56 @@ export function registerUi(pi: ExtensionAPI, rt: Runtime): void {
     ctxRef = undefined;
   });
 
+  /** Shared by /ssh and the ssh tool, so both behave identically. Each returns a message or throws. */
+  const actions = {
+    status(): string {
+      const s = rt.state;
+      if (s.state === "idle") return s.error ? `not connected (last error: ${s.error})` : "not connected; tools run locally";
+      const lines = [
+        `target   ${rt.endpoint?.label ?? s.label}`,
+        `state    ${s.state}${s.state === "connected" ? "" : ` — ${rt.session.describeDown()}`}`,
+        `cwd      ${rt.cwd ?? "(unknown)"}`,
+      ];
+      if (rt.endpoint?.route.ignored.length) lines.push(`ignored  ${rt.endpoint.route.ignored.join(", ")} (from ~/.ssh/config)`);
+      return lines.join("\n");
+    },
+    off(): string {
+      if (rt.state.state === "idle") return "not connected";
+      const name = rt.state.label;
+      rt.disconnect();
+      persist();
+      render();
+      return `disconnected from ${name}; tools run locally again`;
+    },
+    async reconnect(ctx: ExtensionContext): Promise<string> {
+      if (!rt.endpoint) throw new Error("nothing to reconnect; connect to a host first");
+      await rt.session.reconnect(makePrompter(ctx));
+      if (rt.cwd) rt.cwd = await rt.realpath(rt.cwd).catch(() => rt.cwd);
+      render();
+      return `connected to ${rt.endpoint.label}; remote directory ${rt.cwd}`;
+    },
+    async cd(dir: string): Promise<string> {
+      if (!rt.endpoint) throw new Error("not connected; connect to a host first");
+      if (rt.state.state !== "connected") throw new Error(rt.session.describeDown());
+      rt.cwd = await rt.realpath(dir);
+      persist();
+      render();
+      return `remote directory is now ${rt.cwd}`;
+    },
+    /** `cwd` (optional) is applied after connecting; relative paths are under the remote home. */
+    async connect(target: string, ctx: ExtensionContext, cwd?: string): Promise<string> {
+      const previousCwd = cwd ?? (rt.endpoint && rt.endpoint.target === target ? rt.cwd : undefined);
+      try {
+        await rt.connect(target, previousCwd, makePrompter(ctx));
+      } finally {
+        persist();
+        render();
+      }
+      const ignored = rt.endpoint?.route.ignored.length ? ` (ignored config: ${rt.endpoint.route.ignored.join(", ")})` : "";
+      return `connected to ${rt.endpoint?.label}; remote directory ${rt.cwd}${ignored}`;
+    },
+  };
+
   pi.registerCommand("ssh", {
     description: "Run tools on a remote host: /ssh <host> | cd <dir> | status | reconnect | off",
     getArgumentCompletions: (prefix: string): AutocompleteItem[] | null => {
@@ -115,56 +166,59 @@ export function registerUi(pi: ExtensionAPI, rt: Runtime): void {
       const args = raw.trim();
       const [head, ...rest] = args.split(/\s+/);
       const tail = rest.join(" ");
-      const say = (msg: string, level: "info" | "warning" | "error" = "info") => ctx.ui.notify(msg, level);
+      const say = (msg: string, level: "info" | "warning" | "error" = "info") => ctx.ui.notify(`ssh: ${msg}`, level);
       try {
-        if (!args || head === "status") {
-          const s = rt.state;
-          if (s.state === "idle") return say(s.error ? `ssh: not connected (last error: ${s.error})` : "ssh: not connected. Usage: /ssh <host>");
-          const lines = [
-            `target   ${rt.endpoint?.label ?? s.label}`,
-            `state    ${s.state}${s.state === "connected" ? "" : ` — ${rt.session.describeDown()}`}`,
-            `cwd      ${rt.cwd ?? "(unknown)"}`,
-          ];
-          if (rt.endpoint?.route.ignored.length) lines.push(`ignored  ${rt.endpoint.route.ignored.join(", ")} (from ~/.ssh/config)`);
-          return say(lines.join("\n"));
-        }
-        if (head === "off") {
-          if (rt.state.state === "idle") return say("ssh: not connected");
-          const name = rt.state.label;
-          rt.disconnect();
-          persist();
-          render();
-          return say(`ssh: disconnected from ${name}; tools run locally again`);
-        }
-        if (head === "reconnect") {
-          if (!rt.endpoint) return say("ssh: nothing to reconnect; use /ssh <host>", "warning");
-          await rt.session.reconnect(makePrompter(ctx));
-          if (rt.cwd) rt.cwd = await rt.realpath(rt.cwd).catch(() => rt.cwd);
-          render();
-          return say(`ssh: connected to ${rt.endpoint.label}`);
-        }
-        if (head === "cd") {
-          if (!tail) return say("Usage: /ssh cd <remote directory>", "warning");
-          if (rt.state.state !== "connected") return say(`ssh: ${rt.session.describeDown()}`, "warning");
-          rt.cwd = await rt.realpath(tail);
-          persist();
-          render();
-          return say(`ssh: remote directory is now ${rt.cwd}`);
-        }
-        const prompter = makePrompter(ctx);
-        const previousCwd = rt.endpoint && rt.endpoint.target === args ? rt.cwd : undefined;
-        say(`ssh: connecting to ${args}…`);
-        try {
-          await rt.connect(args, previousCwd, prompter);
-        } finally {
-          render();
-        }
-        persist();
-        const ignored = rt.endpoint?.route.ignored.length ? ` (ignored config: ${rt.endpoint.route.ignored.join(", ")})` : "";
-        say(`ssh: connected to ${rt.endpoint?.label}; remote directory ${rt.cwd}${ignored}`);
+        if (!args || head === "status") return say(actions.status());
+        if (head === "off") return say(actions.off());
+        if (head === "reconnect") return say(await actions.reconnect(ctx));
+        if (head === "cd") return tail ? say(await actions.cd(tail)) : say("usage: /ssh cd <remote directory>", "warning");
+        say(`connecting to ${args}…`);
+        say(await actions.connect(args, ctx));
       } catch (error) {
         render();
-        say(`ssh: ${(error as Error).message}`, "error");
+        say((error as Error).message, "error");
+      }
+    },
+  });
+
+  // Read once at load; the model sees which hosts it can name.
+  const aliases = hostAliases();
+  const schema = Type.Object({
+    action: Type.Union([Type.Literal("connect"), Type.Literal("cd"), Type.Literal("status"), Type.Literal("disconnect")], { description: "connect: start running tools on a host (optionally in `cwd`) | cd: change the remote working directory | status | disconnect: run tools locally again" }),
+    target: Type.Optional(Type.String({ description: `connect: an alias from ~/.ssh/config or user@host[:port]; -p/-i/-l/-J flags are accepted.${aliases.length ? ` Configured hosts: ${aliases.join(", ")}.` : ""}` })),
+    cwd: Type.Optional(Type.String({ description: "connect: remote directory to start in; cd: directory to change to. Relative paths resolve against the remote home (connect) or the current remote directory (cd); ~ is the remote home" })),
+  });
+  pi.registerTool({
+    name: "ssh",
+    label: "ssh",
+    description: "Connect Pi's tools (bash, read, write, edit, grep, find, ls and ! commands) to a remote host over SSH, change the remote working directory, check the connection, or disconnect to work locally again. The agent itself keeps running on this machine.",
+    promptSnippet: "Connect the file and shell tools to a remote SSH host, change the remote directory, or disconnect",
+    promptGuidelines: [
+      "Use ssh with action \"connect\" before working on a remote machine; after it succeeds, bash and the file tools run on that host until you call ssh with action \"disconnect\".",
+      "Use ssh with action \"cd\" to change the remote working directory instead of prefixing every bash command with cd.",
+    ],
+    parameters: schema,
+    // It changes where every other tool runs, so never run it alongside them.
+    executionMode: "sequential",
+    async execute(_id, params: Static<typeof schema>, _signal, _onUpdate, ctx) {
+      ctxRef = ctx;
+      const ok = (text: string) => ({ content: [{ type: "text" as const, text }], details: undefined });
+      try {
+        switch (params.action) {
+          case "status": return ok(actions.status());
+          case "disconnect": return ok(actions.off());
+          case "cd":
+            if (!params.cwd) throw new Error("cd needs `cwd`");
+            return ok(await actions.cd(params.cwd));
+          case "connect": {
+            if (!params.target) throw new Error("connect needs `target`");
+            const msg = await actions.connect(params.target, ctx, params.cwd);
+            return ok(`${msg}. From now on bash, read, write, edit, grep, find and ls run on this host.`);
+          }
+        }
+      } catch (error) {
+        render();
+        throw new Error(`ssh ${params.action}: ${(error as Error).message}`);
       }
     },
   });

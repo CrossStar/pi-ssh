@@ -161,6 +161,7 @@ export function remoteSection(rt: Runtime, memory: string): string | undefined {
     `Remote working directory: ${rt.cwd ?? "(unknown)"}. Relative paths and bash commands resolve there; the local working directory shown elsewhere is only where Pi itself runs.`,
     `Each bash command runs detached with a ${memory} memory limit (pass \`memory\` to change it for one command). If the connection drops mid-command it keeps running and bash returns a job id; use ssh_job to follow it.`,
     "bash is for commands that finish within minutes. Start training, evaluation or anything long through your environment's job manager instead.",
+    "Use the ssh tool to change the remote directory (action \"cd\"), switch hosts (\"connect\") or work locally again (\"disconnect\").",
   ].join("\n");
 }
 
