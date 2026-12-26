@@ -131,21 +131,32 @@ export class Session {
     this.offlineTimer = undefined;
   }
 
-  private startLoop(why: string): void {
+  /**
+   * Restart the reconnect loop without its backoff, keeping the outage's start
+   * time and offline status. No-op unless a loop is running.
+   */
+  nudge(): void {
+    if (!this.loop || !this.route) return;
+    const { state, downSince, error } = this.info;
+    this.stopLoop();
+    this.startLoop(error ?? "retrying", { since: downSince, keepOffline: state === "offline", immediate: true });
+  }
+
+  private startLoop(why: string, resume: { since?: number; keepOffline?: boolean; immediate?: boolean } = {}): void {
     const route = this.route;
     if (!route) return;
-    const since = this.now();
-    this.set({ state: "reconnecting", error: why, downSince: since });
+    const since = resume.since ?? this.now();
+    this.set({ state: resume.keepOffline ? "offline" : "reconnecting", error: why, downSince: since });
     const controller = new AbortController();
     this.loop = controller;
     this.offlineTimer = setTimeout(() => {
       if (this.loop === controller && this.info.state === "reconnecting") this.set({ state: "offline" });
-    }, this.opts.offlineAfterMs);
+    }, Math.max(0, since + this.opts.offlineAfterMs - this.now()));
     this.offlineTimer.unref?.();
     void (async () => {
       for (let attempt = 0; !controller.signal.aborted; attempt++) {
         try {
-          await sleep(this.opts.backoffMs(attempt), controller.signal);
+          if (!(resume.immediate && attempt === 0)) await sleep(this.opts.backoffMs(attempt), controller.signal);
           const dialled = await this.opts.dial(route); // no prompter: never ask during auto-reconnect
           if (controller.signal.aborted || this.route !== route) { dialled.close(); return; }
           this.attach(dialled);
@@ -190,12 +201,14 @@ export class Session {
    * idle/failed/offline (callers should not queue behind a dead link), otherwise
    * waits up to `ms` for an in-progress reconnect.
    */
-  async ready(ms: number, signal?: AbortSignal): Promise<SshClient> {
+  async ready(ms: number, signal?: AbortSignal, opts: { patient?: boolean } = {}): Promise<SshClient> {
     const deadline = this.now() + ms;
+    // An explicit request while offline: skip the backoff and wait for this one attempt.
+    if (opts.patient && (this.info.state === "offline" || this.info.state === "reconnecting")) this.nudge();
     for (;;) {
       const { state } = this.info;
       if (state === "connected" && this.current) return this.current.client;
-      if (state === "idle" || state === "failed" || state === "offline") throw new OfflineError(this.describeDown());
+      if (state === "idle" || state === "failed" || (state === "offline" && !opts.patient)) throw new OfflineError(this.describeDown());
       const left = deadline - this.now();
       if (left <= 0) throw new OfflineError(this.describeDown());
       await new Promise<void>((resolve, reject) => {

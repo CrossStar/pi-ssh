@@ -104,7 +104,8 @@ export function registerJobTool(pi: ExtensionAPI, rt: Runtime, jobs: Jobs): void
       const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], details: undefined, ...(isError ? { isError: true } : {}) });
       if (!rt.endpoint) return text("Not connected to an SSH host.", true);
       try {
-        await rt.session.ready(rt.settings.quickMs, signal);
+        // The user or model is asking now: try at once instead of waiting out the backoff.
+        await rt.session.ready(rt.settings.quickMs, signal, { patient: true });
         if (params.action === "list") {
           const list = await jobs.list(20);
           if (!list.length) return text("No remote jobs.");

@@ -202,3 +202,36 @@ test("session: auth failure during auto-reconnect stops in failed state", async 
   assert.equal(session.state.state, "connected");
   session.disconnect();
 });
+
+test("session: a patient ready() while offline retries at once instead of waiting out the backoff", async () => {
+  const server = await startServer({ home, password: "pw" });
+  const chaos = await startChaos(server.port);
+  cleanups.push(() => chaos.close(), () => server.close());
+  const store = new HostKeyStore({ read: () => undefined, write: () => {} }, [], "/x");
+  store.check = () => ({ kind: "known", source: "test" });
+  const credentials = createCredentialCache();
+  // Backoff grows long quickly, like the real 1→30s schedule.
+  const session = new Session({ dial: (r, p) => dial(r, { ...options(store), credentials, prompter: p, hopTimeoutMs: 1500 }), offlineAfterMs: 300, backoffMs: (n) => (n < 2 ? 50 : 60_000) });
+  await session.connect({ target: hop(chaos.port), jumps: [], ignored: [] }, "t", prompter({ secret: ["pw"] }));
+  chaos.refuse(true);
+  chaos.drop();
+  await until(() => session.state.state === "offline", 3000, "offline");
+  await new Promise((r) => setTimeout(r, 300)); // now parked in the 60s backoff
+  const since = session.state.downSince;
+  chaos.refuse(false);
+  await assert.rejects(session.ready(1000), OfflineError, "impatient callers still fail fast");
+  const t0 = Date.now();
+  await session.ready(5000, undefined, { patient: true });
+  assert.ok(Date.now() - t0 < 3000, `reconnected in ${Date.now() - t0}ms`);
+  assert.equal(session.state.state, "connected");
+  // A nudge that fails keeps the outage's start time and offline state.
+  chaos.refuse(true);
+  chaos.drop();
+  await until(() => session.state.state === "offline", 3000, "offline again");
+  const since2 = session.state.downSince;
+  await assert.rejects(session.ready(400, undefined, { patient: true }), OfflineError);
+  assert.equal(session.state.downSince, since2);
+  assert.equal(session.state.state, "offline");
+  assert.notEqual(since, undefined);
+  session.disconnect();
+});
