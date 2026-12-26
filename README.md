@@ -1,0 +1,72 @@
+# pi-ssh
+
+A [Pi](https://github.com/earendil-works/pi) extension that runs the agent's tools on a remote host over SSH, while the agent, the session and the model requests stay on your machine.
+
+Once connected, the built-in `bash`, `read`, `write`, `edit`, `grep`, `find` and `ls` work on the remote host, and so do `!` / `!!` shell commands. If you disconnect, they go back to local.
+
+## Why the agent stays local
+
+If the agent runs on the remote host, then a hang, an out-of-memory kill or a dropped link there ends the agent and loses the session with it. pi-ssh keeps the agent local and makes every remote tool call survive those failures:
+
+- **Nothing hangs.** Every remote operation has a deadline. Keepalives detect silent stalls. While the link is down, operations fail immediately with a clear status instead of queuing.
+- **Out of memory kills only the command.** Each `bash` command runs in its own `systemd-run --user --scope` with `MemoryMax` (default 2G) and no swap. Without systemd it falls back to `ulimit -v`. The command is the preferred OOM victim (`oom_score_adj` 1000), so sshd and your login shells are spared.
+- **Commands survive a dropped connection.** Commands run detached (`setsid`) on the remote. Their output goes to `/tmp/pi-ssh-$USER/jobs/<id>/`, on the host's local disk rather than a network home. After a reconnect, output resumes from the exact byte offset, and a start that was retried is never run twice. If the link stays down for 2 minutes, `bash` returns the job id; `ssh_job` collects the rest later.
+- **Writes are atomic.** `write` and `edit` write a temp file and rename it over the target, keeping file mode and symlinks. If the link drops mid-write, pi-ssh checks the result by hash after reconnecting and never retries blindly. `edit` refuses to write if the file changed after it was read.
+
+## Install
+
+```sh
+pi install git:github.com/CrossStar/pi-ssh
+```
+
+Requires Pi ≥ 1.11. The remote needs a POSIX shell, `bash` and `setsid`. `systemd-run --user`, `rg`, `fd` and GNU `tail --pid` are used when present.
+
+## Use
+
+| Command | |
+| --- | --- |
+| `/ssh <target>` | Connect. Target is a `~/.ssh/config` alias or `user@host[:port]`; `-p`, `-i`, `-l`, `-J` are accepted. Tab-completes host aliases. |
+| `/ssh cd <dir>` | Change the remote working directory. |
+| `/ssh status` | Connection details. |
+| `/ssh reconnect` | Reconnect now (prompts for credentials if needed). |
+| `/ssh off` | Disconnect; tools run locally again. |
+
+The footer shows the host, the remote directory and the connection state. The connection is saved in the session, so `/reload` and resuming the session reconnect automatically in the background.
+
+The model gets two additions:
+
+- **`bash` `memory` parameter.** Raises the memory limit for a single command, e.g. `"8G"`.
+- **`ssh_job` tool** (`status`, `wait`, `output`, `kill`, `list`). Follows up on a command that outlived a dropped connection.
+
+A `<remote_host>` section in the system prompt tells the model where its tools run.
+
+`bash` is for commands that finish within minutes. Run training jobs and other long work through a proper job manager.
+
+## SSH configuration
+
+pi-ssh speaks SSH itself (via [ssh2](https://github.com/mscdex/ssh2)) and reads a subset of `~/.ssh/config`:
+
+- **Supported:**
+  - `Host` patterns with `!` negation, and `Include`;
+  - `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly`;
+  - `ProxyJump` (multi-hop) and `ProxyCommand`;
+  - the tokens `%h %p %r %n %d %u %%`.
+- **Unsupported:** `Match` blocks are rejected with an error rather than ignored. Directives that don't matter to pi-ssh are listed by `/ssh status`.
+
+Authentication order is: agent (`SSH_AUTH_SOCK`), then identity files (asking for passphrases), then password or keyboard-interactive. Secrets live only in process memory. Automatic reconnects never prompt.
+
+Host keys are checked against `~/.ssh/known_hosts`, which is read-only to pi-ssh. Keys you accept for new hosts are stored in `~/.pi/agent/pi-ssh/known-hosts.json`. A changed key is always refused.
+
+## Development
+
+```sh
+npm install
+npm test        # node --test; real ssh2 server + OpenSSH sftp-server + fault-injecting proxy
+npm run check   # tsc
+```
+
+Design notes, in Chinese: `docs/DESIGN.md`. Progress log: `docs/PROGRESS.md`.
+
+## License
+
+MIT
