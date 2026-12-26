@@ -37,6 +37,13 @@
   - 脚本：退出码、256M 上限下 python 分配到 224MB 被杀得 137 且不影响后续命令、中止后 scope 和子进程都清干净；经故障代理"静默卡死→断开"时 40 行输出一字不差、自动重连一次。
   - 真实 Pi `AgentSession`（SDK + faux 模型 + 本扩展）：模型调用的 bash 在 moon 的远端目录执行，`PI_SESSION_ID` 不外泄，系统提示含 `<remote_host>`；`!` 命令走远端；`/ssh off` 后回到本地。
 
+- 里程碑 3（文件工具），代码：
+  - `src/fs/sftp.ts`：SFTP 操作逐次带截止时间；SFTP 错误码映射成 `ENOENT`/`EACCES`，让 Pi 的路径查找认得"不存在"；分块流式读；原子写（同目录临时文件 → 保留原权限 → posix-rename 覆盖，符号链接写到目标保持链接不变）；写到一半断线时等重连读回比对 sha256，一致算成功，否则报"结果未知，请先读取"，从不重试。
+  - `src/fs/search.ts`：grep 用远端 rg（`--json`），没有时退回 GNU grep（`-Z` 防文件名含冒号）；find 用 fd，没有时退回 find；输出格式、上限、`details` 与内置工具一致；远端 120 秒超时。
+  - `src/tools/fs.ts`：read/edit/ls 复用内置定义并传入 operations；write 自己实现以做原子写并返回宿主约定的 `details.patch`；edit 写前比对哈希，读后被别人改过就拒绝；`~` 映射为远端 home，Windows 路径直接拒绝；未连接时全部走本地内置实现。
+- 测试 33 项，连跑 3 次全过。测试服务器的 SFTP 子系统接的是真实 OpenSSH `sftp-server`。新增 `tests/fs.test.ts`：相对路径、`~`、大文件分段、图片、写入保留权限与链接、patch、edit 冲突、ls、grep/find 及其退回实现、写入断线后哈希核验（成功/未知两种）、未连接走本地。
+- moon 实测（真实 AgentSession）：7 个工具在 `/tmp` 与 BeeGFS 的 home 下都正常，单次 15–70ms；不存在的文件报 ENOENT。
+
 ## 踩过的坑
 
 - **ssh2 快速命令丢退出码**：在 moon 上 3/15 次 `exit` 事件在 exec 回调之前就发出，监听不到。改为读取 `close` 事件的参数（ssh2 会重复携带退出码）。测试里加了 30 次快速命令的回归检查。
@@ -45,15 +52,15 @@
 - **ProxyCommand 失败先表现为 EPIPE**：等子进程退出最多 500ms 再报错，才能带上它的 stderr。
 - **会话恢复不能阻塞 `session_start`**：moon 不通时会卡 20 秒，改为后台恢复。
 - **报错行号显示成作业文件路径**：最初用 `bash "$cmdfile"` 运行，错误信息是 `/tmp/pi-ssh-…/cmd: line 1: …`，模型会被这个路径误导。改为 `bash -c "$(cat cmdfile)"`，和本地一样显示 `bash: line N`。
+- **断线后立即 `ready()` 可能拿到将死的连接**：会话还没察觉断线时直接返回旧连接，读回失败。写入核验改为循环"等就绪 → 读回"，直到成功或等满。
 - **本地 `ps -g` 空组时退出码 1**：测试里按"没有输出"判断，不按退出码。
 
 ## 待办
 
 1. 在真实 Pi 里装上试：TUI 下的密码输入框、主机密钥确认框、底栏显示。（与 sydney-kit 的 `/remote` 不冲突：里程碑 1 不覆盖任何工具。）
-2. 里程碑 3：fs（read、write、edit、grep、find、ls）。
 3. 里程碑 4：moon 上断网/超内存/BeeGFS 实测。
 4. 里程碑 5：从 sydney-kit 删除 SSH 功能（DESIGN §8.1）。
 
 ## 下一步
 
-里程碑 3：read/write/edit/grep/find/ls 走 SFTP 和远端命令（DESIGN §6）。装进真实 Pi 前注意：覆盖 `bash` 后会与 sydney-kit 的 `/remote` 同时接管工具，二者不要同时连接。
+里程碑 4：moon 上更多故障实测（真实断网中途的 write/edit、长时间离线后 ssh_job 续接）；然后在真实 Pi 里装上试。装进真实 Pi 前注意：覆盖 `bash` 后会与 sydney-kit 的 `/remote` 同时接管工具，二者不要同时连接。

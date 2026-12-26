@@ -1,6 +1,7 @@
 // Test fixtures: an in-process SSH server that runs commands with the local
 // /bin/sh, and a TCP proxy that can drop or stall connections on demand.
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createServer, connect, type Server as NetServer, type Socket } from "node:net";
 import ssh2 from "ssh2";
 import type { AddressInfo } from "node:net";
@@ -38,6 +39,8 @@ export function keyPair(opts?: { passphrase: string; cipher: string }): { privat
   throw new Error("could not generate a usable test key");
 }
 
+export const SFTP_SERVER = ["/usr/lib/openssh/sftp-server", "/usr/libexec/openssh/sftp-server", "/usr/lib/ssh/sftp-server"].find((p) => existsSync(p)) ?? "/usr/lib/openssh/sftp-server";
+
 export async function startServer(opts: FakeServerOptions): Promise<FakeServer> {
   const host = keyPair();
   const hostKey = Buffer.from(host.public.trim().split(/\s+/)[1], "base64");
@@ -72,6 +75,17 @@ export async function startServer(opts: FakeServerOptions): Promise<FakeServer> 
           child.stderr.pipe(stream.stderr, { end: false });
           child.on("close", (code) => { try { stream.exit(code ?? 1); stream.end(); } catch { /* client gone */ } });
           stream.on("close", () => { if (child.exitCode === null) child.kill("SIGKILL"); });
+        });
+        // Real OpenSSH sftp-server behind the subsystem, so SFTP semantics (posix-rename, errors) are the real ones.
+        session.on("subsystem", (acceptSub, rejectSub, info) => {
+          if (info.name !== "sftp" || !existsSync(SFTP_SERVER)) return rejectSub();
+          const stream = acceptSub();
+          const child = spawn(SFTP_SERVER, ["-e"], { cwd: opts.home, env: { ...process.env, HOME: opts.home } });
+          stream.pipe(child.stdin);
+          child.stdout.pipe(stream);
+          child.stderr.resume();
+          stream.on("close", () => child.kill("SIGKILL"));
+          child.on("close", () => { try { stream.end(); } catch { /* client gone */ } });
         });
       });
       if (opts.allowForward) {
