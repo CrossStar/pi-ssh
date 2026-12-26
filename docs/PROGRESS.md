@@ -49,6 +49,8 @@
 
 - `ssh` 工具（用户要求智能体也能自己连接和 cd）：`connect`（可带 `cwd`，相对路径基于远端 home）/`cd`/`status`/`disconnect`，与 `/ssh` 共用同一套动作函数；`executionMode: "sequential"`，不与其他工具并发；工具描述列出 `~/.ssh/config` 里的主机；失败时抛错让模型看到 isError。`tests/tool.test.ts` 4 项；真实 AgentSession 中模型自己连 moon、cd 到 watermark、跑 bash/ls、断开后 bash 回到本地。测试共 38 项，连跑 3 次全过。
 
+- 远端标识（用户要求显眼地表明命令在远端执行）：`src/ui/badge.ts`。`setWidget` 横幅；`markRemote` 包裹被覆盖的 7 个工具，远端结果写入 `details.sshHost`，远端抛错转为带标记的 isError 结果（本地仍抛错）；`registerToolRenderer` 包裹 `next()` 的渲染器，在首行前加徽标、其余行缩进，内层按剩余宽度渲染。加载顺序：本机 settings 已把 pi-ssh 挪到 sydney-kit 之前（resolver 按加载顺序，先注册者包裹后者）。`tests/badge.test.ts` 7 项；用真实 sydney-kit 渲染验证：远端 bash/read 行带 ` moon `，断开后的本地 bash 行不带。动机之一：我自己在连接状态下误把本地命令跑到了 moon 上。
+
 ## 踩过的坑
 
 - **ssh2 快速命令丢退出码**：在 moon 上 3/15 次 `exit` 事件在 exec 回调之前就发出，监听不到。改为读取 `close` 事件的参数（ssh2 会重复携带退出码）。测试里加了 30 次快速命令的回归检查。

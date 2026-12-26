@@ -5,6 +5,7 @@ import { Runtime } from "./src/runtime.ts";
 import { registerBash, registerJobTool, remoteSection } from "./src/tools/bash.ts";
 import { registerFsTools } from "./src/tools/fs.ts";
 import { registerUi } from "./src/ui/command.ts";
+import { markRemote, registerBadges } from "./src/ui/badge.ts";
 import type { CredentialCache } from "./src/transport/dial.ts";
 
 // Passwords and passphrases live only in process memory, but should survive /reload.
@@ -25,9 +26,12 @@ export default function piSsh(pi: ExtensionAPI) {
 
   const jobs = new Jobs(rt.session, { quickMs: rt.settings.quickMs, detachAfterMs: config.detachAfterMs });
   registerUi(pi, rt);
-  registerBash(pi, rt, jobs, { memory: config.memory });
+  registerBadges(pi, rt);
+  // Every overridden tool records where it ran (details.sshHost) for the row badge.
+  const tools = Object.create(pi, { registerTool: { value: (def: Parameters<ExtensionAPI["registerTool"]>[0]) => pi.registerTool(markRemote(rt, def)) } }) as ExtensionAPI;
+  registerBash(tools, rt, jobs, { memory: config.memory });
   registerJobTool(pi, rt, jobs);
-  registerFsTools(pi, rt, jobs);
+  registerFsTools(tools, rt, jobs);
 
   pi.on("before_agent_start", (event) => {
     const sections = event.systemPromptOptions.sections ?? (event.systemPromptOptions.sections = {});

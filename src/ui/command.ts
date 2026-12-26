@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Prompter } from "../transport/dial.ts";
 import { formatMs } from "../transport/time.ts";
 import type { Runtime, Saved } from "../runtime.ts";
+import { showBanner } from "./badge.ts";
 import { askSecret } from "./secret.ts";
 
 export const ENTRY_TYPE = "pi-ssh";
@@ -66,7 +67,7 @@ export function registerUi(pi: ExtensionAPI, rt: Runtime): void {
   const render = () => {
     const ctx = ctxRef;
     if (!ctx?.hasUI) return;
-    try { ctx.ui.setStatus(STATUS_KEY, statusText(rt)); } catch { ctxRef = undefined; }
+    try { ctx.ui.setStatus(STATUS_KEY, statusText(rt)); showBanner(ctx, rt); } catch { ctxRef = undefined; }
     const down = ["reconnecting", "offline"].includes(rt.state.state);
     if (down && !ticker) { ticker = setInterval(render, 1000); ticker.unref(); }
     if (!down && ticker) { clearInterval(ticker); ticker = undefined; }
