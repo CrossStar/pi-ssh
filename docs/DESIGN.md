@@ -122,7 +122,7 @@ disconnected ──connect──▶ connecting ──ok──▶ connected
 ### 5.1 远端目录
 
 ```
-~/.cache/pi-ssh/jobs/<id>/      权限 700
+/tmp/pi-ssh-$USER/jobs/<id>/    目录权限 700
   cmd          要执行的命令（原样）
   out          stdout 与 stderr 合并输出
   pid          进程组 ID
@@ -265,11 +265,6 @@ pi-ssh 的系统提示和“命令仍在运行”的提示只用通用说法（�
 | 5 | 默认每条命令 2 GiB 内存上限，优先 systemd-run scope | moon 用户配额 6 GiB；scope 能精确限制命令而不影响其他进程 |
 | 6 | 结果 `details` 只用宿主约定的字段 | 让任何渲染器都能显示，不形成插件间的数据耦合 |
 | 7 | 不做作业系统，长任务交给作业管理插件 | 避免重复实现；两者靠模型和普通字符串配合 |
+| 9 | 连接命令叫 `/ssh` | 不与 sydney-kit 旧功能的 `/remote` 同名，迁移期间不冲突 |
+| 10 | 任务目录放 `/tmp/pi-ssh-$USER/`（登录节点本地盘） | 避开 BeeGFS 卡顿；记录只用于续读一次命令的输出，节点重启后丢失可以接受（按 §5.4 报“退出状态未知”） |
 | 8 | 否决 SSHFS、Mutagen、远端运行智能体（tmux / Agent Host / pi-ahp） | 前者断线时卡住整个 Pi；后者见决策 1 |
-
-## 12. 待确认
-
-| # | 问题 | 当前假设 |
-| --- | --- | --- |
-| 1 | 连接命令的名字 | `/ssh`，不与 sydney-kit 旧功能的 `/remote` 同名，迁移期间两者不冲突 |
-| 2 | 远端任务目录的位置 | `~/.cache/pi-ssh/jobs/`（moon 上在 BeeGFS，登录节点重启后记录仍在）；备选 `/tmp/pi-ssh-$USER/`（登录节点本地盘，避开 BeeGFS，但重启后记录丢失） |

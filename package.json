@@ -1,0 +1,28 @@
+{
+  "name": "pi-ssh",
+  "version": "0.1.0",
+  "description": "Run Pi's built-in tools on a remote host over SSH while the agent stays local",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test --experimental-strip-types tests/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "dependencies": {
+    "ssh2": "~1.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ssh2": "^1.15.0",
+    "typescript": "^5.9.0"
+  }
+}
