@@ -70,6 +70,10 @@ npm run check   # tsc
 
 Design notes, in Chinese: `docs/DESIGN.md`. Progress log: `docs/PROGRESS.md`.
 
+## Windows
+
+Works from a Windows machine against POSIX hosts. Pi's built-in read/edit/ls resolve paths with Windows rules, so pi-ssh hands them remote paths in an encoded form (`\\.\pi-ssh\...`) and translates back; results and errors show plain POSIX paths. `scripts/windows-smoke.mts` exercises the file tools from a real Windows Node.
+
 ## License
 
 MIT

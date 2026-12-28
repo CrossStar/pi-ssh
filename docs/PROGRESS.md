@@ -51,6 +51,8 @@
 
 - 远端标识（用户要求显眼地表明命令在远端执行）：`src/ui/badge.ts`。`setWidget` 横幅；`markRemote` 包裹被覆盖的 7 个工具，远端结果写入 `details.sshHost`，远端抛错转为带标记的 isError 结果（本地仍抛错）；`registerToolRenderer` 包裹 `next()` 的渲染器，在首行前加徽标、其余行缩进，内层按剩余宽度渲染。加载顺序：本机 settings 已把 pi-ssh 挪到 sydney-kit 之前（resolver 按加载顺序，先注册者包裹后者）。`tests/badge.test.ts` 7 项；用真实 sydney-kit 渲染验证：远端 bash/read 行带 ` moon `，断开后的本地 bash 行不带。动机之一：我自己在连接状态下误把本地命令跑到了 moon 上。
 
+- Windows 修复（用户在 Windows 上报 ls/read 失败：`Path not found: C:/mnt/home/...`）：Pi 内置 read/edit/ls 用本机 `path.resolve` 解析路径（`utils/paths.js` 的 `resolvePath`，Windows 上还会把 `/mnt/c/...` 当成盘符），把远端 `/mnt/...` 变成 `C:\mnt\...`，之后才交给我们的 operations。只在 `mapPath` 里先算绝对路径不够，因为内置工具会对绝对路径再做一次 resolve。修法 `src/fs/winpath.ts`：Windows 上把远端绝对路径编码为 `\\.\pi-ssh\mnt\home\...`（设备命名空间根，win32 规则下保持绝对且原样，本地 realpath 立即 ENOENT；名字里的 `% \ : ' " 换行` 百分号编码），operations 里解码回 POSIX，结果和错误消息里的编码路径也替换回去。fs.ts 总是先用 posix.resolve 得到绝对路径再编码，所以 `..` 不会越过根；万一越过，decode 直接报错不猜。Linux/macOS 上 codec 是恒等，行为不变。write/grep/find 本来就用 posix 自行解析，不受影响。验证：用 WSL 互操作在真实 Windows Node（win32 v22.23.4）上跑 `scripts/windows-smoke.mts` 连 moon，修复前 13 个调用 10 个失败，修复后 0 个意外失败；`tests/winpath.test.ts` 5 项；全部 50 项连跑 3 次通过。Linux 上无法模拟内置工具的 win32 解析（它读 `process.platform`），所以 Windows 回归靠 smoke 脚本。
+
 ## 踩过的坑
 
 - **ssh2 快速命令丢退出码**：在 moon 上 3/15 次 `exit` 事件在 exec 回调之前就发出，监听不到。改为读取 `close` 事件的参数（ssh2 会重复携带退出码）。测试里加了 30 次快速命令的回归检查。

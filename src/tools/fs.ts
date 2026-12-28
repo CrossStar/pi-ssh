@@ -12,6 +12,7 @@ import { remoteFind, remoteGrep, type FindParams, type GrepParams } from "../fs/
 import type { Runtime } from "../runtime.ts";
 import { withCwd } from "./bash.ts";
 import { detectSupportedImageMimeType } from "./mime.ts";
+import { codecFor, identityCodec, type PathCodec } from "../fs/winpath.ts";
 
 const IMAGE_SNIFF_BYTES = 4100;
 /** Old content up to this size is read to build write's patch. */
@@ -24,22 +25,23 @@ export function remotePath(p: string, home: string | undefined): string {
   return p;
 }
 
-export function readOperations(fs: RemoteFs): ReadOperations {
+export function readOperations(fs: RemoteFs, c: PathCodec = identityCodec): ReadOperations {
   return {
-    readFile: (p) => fs.readFile(p),
-    access: async (p) => { await fs.stat(p); },
-    detectImageMimeType: async (p) => detectSupportedImageMimeType(await fs.readFile(p, undefined, IMAGE_SNIFF_BYTES)),
-    createReadStream: (p, o) => fs.chunks(p, { signal: o.signal }),
+    readFile: (p) => fs.readFile(c.decode(p)),
+    access: async (p) => { await fs.stat(c.decode(p)); },
+    detectImageMimeType: async (p) => detectSupportedImageMimeType(await fs.readFile(c.decode(p), undefined, IMAGE_SNIFF_BYTES)),
+    createReadStream: (p, o) => fs.chunks(c.decode(p), { signal: o.signal }),
   };
 }
 
 /** Edit ops that refuse to write when the file changed since edit read it. */
-export function editOperations(fs: RemoteFs): EditOperations {
+export function editOperations(fs: RemoteFs, c: PathCodec = identityCodec): EditOperations {
   const seen = new Map<string, string>();
   return {
-    readFile: async (p) => { const b = await fs.readFile(p); seen.set(p, sha256(b)); return b; },
-    access: async (p) => { await fs.stat(p); },
-    writeFile: async (p, content) => {
+    readFile: async (e) => { const p = c.decode(e); const b = await fs.readFile(p); seen.set(p, sha256(b)); return b; },
+    access: async (p) => { await fs.stat(c.decode(p)); },
+    writeFile: async (e, content) => {
+      const p = c.decode(e);
       const before = seen.get(p);
       if (before !== undefined && sha256(await fs.readFile(p)) !== before) {
         throw new Error(`${p} changed on the remote host while it was being edited; nothing was written. Read it again and redo the edit.`);
@@ -49,15 +51,41 @@ export function editOperations(fs: RemoteFs): EditOperations {
   };
 }
 
-export function lsOperations(fs: RemoteFs): LsOperations {
-  return { exists: (p) => fs.exists(p), stat: (p) => fs.stat(p), readdir: (p) => fs.readdir(p) };
+export function lsOperations(fs: RemoteFs, c: PathCodec = identityCodec): LsOperations {
+  return { exists: (p) => fs.exists(c.decode(p)), stat: (p) => fs.stat(c.decode(p)), readdir: (p) => fs.readdir(c.decode(p)) };
 }
 
-export function registerFsTools(pi: ExtensionAPI, rt: Runtime, jobs: Jobs): RemoteFs {
+/** Every string inside `v` passed through `f`; for results and errors of built-ins fed encoded paths. */
+function mapStrings<T>(v: T, f: (s: string) => string): T {
+  if (typeof v === "string") return f(v) as T;
+  if (Array.isArray(v)) return v.map((x) => mapStrings(x, f)) as T;
+  if (v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mapStrings(x, f)])) as T;
+  }
+  return v;
+}
+
+export function registerFsTools(pi: ExtensionAPI, rt: Runtime, jobs: Jobs, platform: NodeJS.Platform = process.platform): RemoteFs {
   const fs = new RemoteFs(rt.session, { quickMs: rt.settings.quickMs, verifyWaitMs: 120_000 });
   const here = process.cwd();
   const connected = () => (rt.endpoint && rt.cwd ? rt.cwd : undefined);
   const mapPath = <T extends { path?: string }>(params: T): T => (params.path === undefined ? params : { ...params, path: remotePath(params.path, rt.home) });
+  // The built-ins resolve paths with local rules; on Windows they get encoded
+  // absolute paths (see winpath.ts) and everything they say is decoded again.
+  const codec = codecFor(platform);
+  type Exec = (id: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: any) => Promise<any>;
+  const viaBuiltin = async (execute: Exec, cwd: string, id: string, params: { path?: string }, signal: AbortSignal | undefined, onUpdate: any, ctx: any) => {
+    if (codec === identityCodec) return execute(id, mapPath(params), signal, onUpdate, withCwd(ctx, cwd));
+    const abs = posix.resolve(cwd, remotePath(params.path ?? ".", rt.home));
+    const back = (s: string) => codec.decodeText(s);
+    const up = onUpdate && ((u: unknown) => onUpdate(mapStrings(u, back)));
+    try {
+      return mapStrings(await execute(id, { ...params, path: codec.encode(abs) }, signal, up, withCwd(ctx, codec.encode(cwd))), back);
+    } catch (error) {
+      if (error instanceof Error) error.message = back(error.message);
+      throw error;
+    }
+  };
 
   // read
   const read = createReadToolDefinition(here);
@@ -66,7 +94,8 @@ export function registerFsTools(pi: ExtensionAPI, rt: Runtime, jobs: Jobs): Remo
     async execute(id, params, signal, onUpdate, ctx) {
       const cwd = connected();
       if (!cwd) return createReadToolDefinition(ctx.cwd).execute(id, params, signal, onUpdate, ctx);
-      return createReadToolDefinition(cwd, { operations: readOperations(fs) }).execute(id, mapPath(params), signal, onUpdate, withCwd(ctx, cwd));
+      const def = createReadToolDefinition(codec.encode(cwd), { operations: readOperations(fs, codec) });
+      return viaBuiltin(def.execute.bind(def), cwd, id, params, signal, onUpdate, ctx);
     },
   });
 
@@ -100,7 +129,8 @@ export function registerFsTools(pi: ExtensionAPI, rt: Runtime, jobs: Jobs): Remo
     async execute(id, params, signal, onUpdate, ctx) {
       const cwd = connected();
       if (!cwd) return createEditToolDefinition(ctx.cwd).execute(id, params, signal, onUpdate, ctx);
-      return createEditToolDefinition(cwd, { operations: editOperations(fs) }).execute(id, mapPath(params), signal, onUpdate, withCwd(ctx, cwd));
+      const def = createEditToolDefinition(codec.encode(cwd), { operations: editOperations(fs, codec) });
+      return viaBuiltin(def.execute.bind(def), cwd, id, params, signal, onUpdate, ctx);
     },
   });
 
@@ -111,7 +141,8 @@ export function registerFsTools(pi: ExtensionAPI, rt: Runtime, jobs: Jobs): Remo
     async execute(id, params, signal, onUpdate, ctx) {
       const cwd = connected();
       if (!cwd) return createLsToolDefinition(ctx.cwd).execute(id, params, signal, onUpdate, ctx);
-      return createLsToolDefinition(cwd, { operations: lsOperations(fs) }).execute(id, mapPath(params), signal, onUpdate, withCwd(ctx, cwd));
+      const def = createLsToolDefinition(codec.encode(cwd), { operations: lsOperations(fs, codec) });
+      return viaBuiltin(def.execute.bind(def), cwd, id, params, signal, onUpdate, ctx);
     },
   });
 
