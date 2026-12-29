@@ -95,12 +95,10 @@ export function bannerText(rt: Runtime, now = Date.now()): { text: string; level
   }
 }
 
-/** One centered line: `───── ⇄ text ─────`, the label never wider than `width`. */
-export function centerLine(label: string, width: number): { left: string; text: string; right: string } {
-  const text = truncateToWidth(` ⇄ ${label} `, Math.max(0, width - 4));
-  const rest = Math.max(0, width - visibleWidth(text));
-  const l = Math.floor(rest / 2);
-  return { left: "─".repeat(l), text, right: "─".repeat(rest - l) };
+/** `⇄ label` centered in `width` with plain spaces; never wider than `width`. */
+export function centerLine(label: string, width: number): { pad: string; text: string } {
+  const text = truncateToWidth(`⇄ ${label}`, Math.max(0, width));
+  return { pad: " ".repeat(Math.floor(Math.max(0, width - visibleWidth(text)) / 2)), text };
 }
 
 /** Show or clear the banner. Called whenever pi-ssh's state may have changed. */
@@ -111,8 +109,8 @@ export function showBanner(ctx: ExtensionContext, rt: Runtime): void {
     render(width: number) {
       const b = bannerText(rt);
       if (!b) return [];
-      const { left, text, right } = centerLine(b.text, width);
-      return [theme.fg("dim", left) + theme.fg(b.level, text) + theme.fg("dim", right)];
+      const { pad, text } = centerLine(b.text, width);
+      return [pad + theme.fg(b.level, text)];
     },
   }));
 }

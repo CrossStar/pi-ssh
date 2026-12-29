@@ -81,11 +81,13 @@ test("the banner carries every connection state (there is no footer status)", ()
   assert.match(bannerText(fakeRt("moon", "failed"))!.text, /failed · \/ssh reconnect/);
 });
 
-test("the banner label is centered and the line fills the width exactly", () => {
+test("the banner label is centered with spaces, no rule, and never wider than the terminal", () => {
   for (const width of [80, 81, 30, 12, 3]) {
-    const { left, text, right } = centerLine("remote · moon · ~/proj", width);
-    assert.equal(visibleWidth(left + text + right), Math.max(width, visibleWidth(text)), `width ${width}`);
-    assert.ok(Math.abs(left.length - right.length) <= 1, `centered at ${width}`);
+    const { pad, text } = centerLine("remote · moon · ~/proj", width);
+    assert.match(pad, /^ *$/);
+    assert.ok(!text.includes("─"));
+    const right = width - pad.length - visibleWidth(text);
+    assert.ok(right >= 0 && right - pad.length >= 0 && right - pad.length <= 1, `centered at ${width}`);
   }
-  assert.ok(visibleWidth(centerLine("x".repeat(200), 40).text) <= 36, "a long label is truncated");
+  assert.ok(visibleWidth(centerLine("x".repeat(200), 40).text) <= 40, "a long label is truncated");
 });

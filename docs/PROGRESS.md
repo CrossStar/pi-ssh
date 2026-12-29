@@ -53,7 +53,7 @@
 
 - Windows 修复（用户在 Windows 上报 ls/read 失败：`Path not found: C:/mnt/home/...`）：Pi 内置 read/edit/ls 用本机 `path.resolve` 解析路径（`utils/paths.js` 的 `resolvePath`，Windows 上还会把 `/mnt/c/...` 当成盘符），把远端 `/mnt/...` 变成 `C:\mnt\...`，之后才交给我们的 operations。只在 `mapPath` 里先算绝对路径不够，因为内置工具会对绝对路径再做一次 resolve。修法 `src/fs/winpath.ts`：Windows 上把远端绝对路径编码为 `\\.\pi-ssh\mnt\home\...`（设备命名空间根，win32 规则下保持绝对且原样，本地 realpath 立即 ENOENT；名字里的 `% \ : ' " 换行` 百分号编码），operations 里解码回 POSIX，结果和错误消息里的编码路径也替换回去。fs.ts 总是先用 posix.resolve 得到绝对路径再编码，所以 `..` 不会越过根；万一越过，decode 直接报错不猜。Linux/macOS 上 codec 是恒等，行为不变。write/grep/find 本来就用 posix 自行解析，不受影响。验证：用 WSL 互操作在真实 Windows Node（win32 v22.23.4）上跑 `scripts/windows-smoke.mts` 连 moon，修复前 13 个调用 10 个失败，修复后 0 个意外失败；`tests/winpath.test.ts` 5 项；全部 50 项连跑 3 次通过。Linux 上无法模拟内置工具的 win32 解析（它读 `process.platform`），所以 Windows 回归靠 smoke 脚本。
 
-- 用户要求：去掉底栏 `ssh moon:~/…`，横幅文字居中。底栏状态整个移除（`statusText`/`setStatus` 删掉），它表达的状态（连接中、失败、断线时长）并入 `bannerText`，横幅成为唯一状态显示；`centerLine` 让文字居中、两侧细线、总宽度恰好等于终端宽度。`tests/badge.test.ts` 8 项。
+- 用户要求：去掉底栏 `ssh moon:~/…`，横幅文字居中。底栏状态整个移除（`statusText`/`setStatus` 删掉），它表达的状态（连接中、失败、断线时长）并入 `bannerText`，横幅成为唯一状态显示；`centerLine` 让文字居中（之后按用户要求去掉两侧横线，只用空格居中）。`tests/badge.test.ts` 8 项。
 
 ## 踩过的坑
 
