@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { bannerText, markRemote, prefixLines, registerBadges, rowHost } from "../src/ui/badge.ts";
+import { bannerText, centerLine, markRemote, prefixLines, registerBadges, rowHost } from "../src/ui/badge.ts";
 
 const theme = { inverse: (s: string) => `[${s}]`, bold: (s: string) => s, fg: (_c: string, s: string) => s } as any;
 
@@ -69,9 +69,23 @@ test("the renderer wraps whatever renders next, badges remote rows, and passes o
   assert.equal(resolver("bash", () => undefined), undefined, "no renderer to wrap: host default");
 });
 
-test("banner text appears only while connected, and flags a down link", () => {
+test("the banner carries every connection state (there is no footer status)", () => {
   assert.equal(bannerText(fakeRt()), undefined);
   assert.deepEqual(bannerText(fakeRt("moon")), { text: "remote · moon · ~/proj", level: "warning" });
-  assert.equal(bannerText(fakeRt("moon", "reconnecting"))!.level, "error");
-  assert.match(bannerText(fakeRt("moon", "offline"))!.text, /offline/);
+  assert.deepEqual(bannerText(fakeRt("moon", "connecting")), { text: "remote · moon · connecting…", level: "muted" });
+  const down = fakeRt("moon", "reconnecting");
+  down.state.downSince = 1_000;
+  assert.deepEqual(bannerText(down, 66_000), { text: "remote · moon · reconnecting 1m05s · ~/proj", level: "error" });
+  down.state.state = "offline";
+  assert.match(bannerText(down, 66_000)!.text, /offline 1m05s/);
+  assert.match(bannerText(fakeRt("moon", "failed"))!.text, /failed · \/ssh reconnect/);
+});
+
+test("the banner label is centered and the line fills the width exactly", () => {
+  for (const width of [80, 81, 30, 12, 3]) {
+    const { left, text, right } = centerLine("remote · moon · ~/proj", width);
+    assert.equal(visibleWidth(left + text + right), Math.max(width, visibleWidth(text)), `width ${width}`);
+    assert.ok(Math.abs(left.length - right.length) <= 1, `centered at ${width}`);
+  }
+  assert.ok(visibleWidth(centerLine("x".repeat(200), 40).text) <= 36, "a long label is truncated");
 });

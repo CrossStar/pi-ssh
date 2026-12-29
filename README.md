@@ -31,9 +31,9 @@ Requires Pi ≥ 1.11. The remote needs a POSIX shell, `bash` and `setsid`. `syst
 | `/ssh reconnect` | Reconnect now (prompts for credentials if needed). |
 | `/ssh off` | Disconnect; tools run locally again. |
 
-The footer shows the host, the remote directory and the connection state. The connection is saved in the session, so `/reload` and resuming the session reconnect automatically in the background.
+A centered line above the editor shows the host, the remote directory and the connection state (nothing is added to the footer). The connection is saved in the session, so `/reload` and resuming the session reconnect automatically in the background.
 
-While connected, a line above the editor reads `── ⇄ remote · <host> · <dir> ──` (red while the link is down), and every tool row that ran remotely starts with `⇄ <host> │`. The badge comes from `details.sshHost` in the result, so resumed sessions and rows from before a disconnect stay correct. The badge wraps whichever renderer draws the row, so list pi-ssh **before** any package that restyles built-in tool rows.
+While connected, that line reads `──── ⇄ remote · <host> · <dir> ────` (red with the elapsed time while the link is down), and every tool row that ran remotely starts with `⇄ <host> │`. The badge comes from `details.sshHost` in the result, so resumed sessions and rows from before a disconnect stay correct. The badge wraps whichever renderer draws the row, so list pi-ssh **before** any package that restyles built-in tool rows.
 
 The model gets three additions:
 

@@ -3,6 +3,7 @@
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Runtime } from "../runtime.ts";
+import { formatMs } from "../transport/time.ts";
 
 const WIDGET_KEY = "pi-ssh";
 /** Tools pi-ssh overrides; only their rows get a badge. */
@@ -77,14 +78,29 @@ export function registerBadges(pi: ExtensionAPI, rt: Runtime): void {
   });
 }
 
-/** Banner text, or undefined when tools run locally. */
-export function bannerText(rt: Runtime): { text: string; level: "warning" | "error" } | undefined {
-  const h = host(rt);
-  if (!h || rt.state.state === "idle") return undefined;
-  const where = rt.displayCwd() ?? "";
-  const s = rt.state.state;
-  const tag = s === "connected" ? "" : ` · ${s}`;
-  return { text: `remote · ${h}${tag}${where ? ` · ${where}` : ""}`, level: s === "connected" ? "warning" : "error" };
+/** Banner text, or undefined when tools run locally. The only place pi-ssh shows its state. */
+export function bannerText(rt: Runtime, now = Date.now()): { text: string; level: "warning" | "error" | "muted" } | undefined {
+  const s = rt.state;
+  const h = s.label ?? host(rt);
+  if (s.state === "idle" || !h) return undefined;
+  const where = rt.displayCwd();
+  const at = where ? ` · ${where}` : "";
+  const age = s.downSince ? ` ${formatMs(Math.max(0, now - s.downSince))}` : "";
+  switch (s.state) {
+    case "connected": return { text: `remote · ${h}${at}`, level: "warning" };
+    case "connecting": return { text: `remote · ${h} · connecting…`, level: "muted" };
+    case "reconnecting": return { text: `remote · ${h} · reconnecting${age}${at}`, level: "error" };
+    case "offline": return { text: `remote · ${h} · offline${age}${at}`, level: "error" };
+    case "failed": return { text: `remote · ${h} · failed · /ssh reconnect`, level: "error" };
+  }
+}
+
+/** One centered line: `───── ⇄ text ─────`, the label never wider than `width`. */
+export function centerLine(label: string, width: number): { left: string; text: string; right: string } {
+  const text = truncateToWidth(` ⇄ ${label} `, Math.max(0, width - 4));
+  const rest = Math.max(0, width - visibleWidth(text));
+  const l = Math.floor(rest / 2);
+  return { left: "─".repeat(l), text, right: "─".repeat(rest - l) };
 }
 
 /** Show or clear the banner. Called whenever pi-ssh's state may have changed. */
@@ -95,9 +111,8 @@ export function showBanner(ctx: ExtensionContext, rt: Runtime): void {
     render(width: number) {
       const b = bannerText(rt);
       if (!b) return [];
-      const text = truncateToWidth(`── ⇄ ${b.text} `, width);
-      const fill = "─".repeat(Math.max(0, width - visibleWidth(text)));
-      return [theme.fg(b.level, text) + theme.fg("dim", fill)];
+      const { left, text, right } = centerLine(b.text, width);
+      return [theme.fg("dim", left) + theme.fg(b.level, text) + theme.fg("dim", right)];
     },
   }));
 }

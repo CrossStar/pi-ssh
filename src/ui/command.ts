@@ -6,13 +6,11 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Prompter } from "../transport/dial.ts";
-import { formatMs } from "../transport/time.ts";
 import type { Runtime, Saved } from "../runtime.ts";
 import { showBanner } from "./badge.ts";
 import { askSecret } from "./secret.ts";
 
 export const ENTRY_TYPE = "pi-ssh";
-const STATUS_KEY = "pi-ssh";
 const SUBCOMMANDS = ["cd", "status", "reconnect", "off"] as const;
 
 export function makePrompter(ctx: ExtensionContext): Prompter | undefined {
@@ -24,21 +22,6 @@ export function makePrompter(ctx: ExtensionContext): Prompter | undefined {
       `The server offered a ${v.keyType} key that is not in known_hosts:\n\n  ${v.fingerprint}\n\nCompare it with the fingerprint from your administrator or \`ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub\` on the server.`,
     ),
   };
-}
-
-export function statusText(rt: Runtime, now = Date.now()): string | undefined {
-  const s = rt.state;
-  const name = s.label ?? rt.endpoint?.args.destination;
-  if (s.state === "idle" || !name) return undefined;
-  const where = rt.displayCwd() ? `${name}:${rt.displayCwd()}` : name;
-  const age = s.downSince ? ` ${formatMs(Math.max(0, now - s.downSince))}` : "";
-  switch (s.state) {
-    case "connected": return `ssh ${where}`;
-    case "connecting": return `ssh ${name} connecting…`;
-    case "reconnecting": return `ssh ${where} reconnecting${age}`;
-    case "offline": return `ssh ${where} offline${age}`;
-    case "failed": return `ssh ${name} failed · /ssh reconnect`;
-  }
 }
 
 /** Latest saved state on the current branch. */
@@ -67,7 +50,7 @@ export function registerUi(pi: ExtensionAPI, rt: Runtime): void {
   const render = () => {
     const ctx = ctxRef;
     if (!ctx?.hasUI) return;
-    try { ctx.ui.setStatus(STATUS_KEY, statusText(rt)); showBanner(ctx, rt); } catch { ctxRef = undefined; }
+    try { showBanner(ctx, rt); } catch { ctxRef = undefined; }
     const down = ["reconnecting", "offline"].includes(rt.state.state);
     if (down && !ticker) { ticker = setInterval(render, 1000); ticker.unref(); }
     if (!down && ticker) { clearInterval(ticker); ticker = undefined; }
