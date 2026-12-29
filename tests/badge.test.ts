@@ -98,8 +98,9 @@ test("the banner is mounted once: state changes re-render it in place instead of
   const calls: Array<string | undefined> = [];
   let renders = 0;
   let component: any;
-  const ctx = (): any => ({ ui: { setWidget: (key: string, f: any) => {
+  const ctx = (): any => ({ ui: { setWidget: (key: string, f: any, opts?: any) => {
     calls.push(f ? "set" : "clear");
+    if (f) assert.equal(opts?.placement, "belowEditor", "kept apart from the busy area above the editor");
     component = f?.({ requestRender: () => { renders++; } }, { fg: (_c: string, s: string) => s });
   } } });
   const rt = fakeRt("moon");

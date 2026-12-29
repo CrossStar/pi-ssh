@@ -72,6 +72,8 @@ export async function startServer(opts: FakeServerOptions): Promise<FakeServer> 
         session.on("exec", (acceptExec, _reject, info) => {
           const stream = acceptExec();
           const child = spawn(opts.loginShell ?? "/bin/sh", ["-c", info.command], { cwd: opts.home, env: { ...process.env, HOME: opts.home } });
+          // A shell that exits without reading its stdin closes the pipe; like sshd, ignore EPIPE.
+          child.stdin.on("error", () => {});
           stream.pipe(child.stdin);
           child.stdout.pipe(stream, { end: false });
           child.stderr.pipe(stream.stderr, { end: false });

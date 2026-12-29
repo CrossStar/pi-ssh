@@ -110,6 +110,10 @@ export function centerLine(label: string, width: number): { pad: string; text: s
  * places with other extensions' widgets. Instead the component is mounted once,
  * reads the live state when it renders, and later changes only request a render.
  * It is unmounted only when tools go back to running locally.
+ *
+ * It sits below the editor: widgets above the editor (job progress and the like)
+ * grow and shrink often, and anything between them and the editor moves with them.
+ * Below the editor the line stays anchored to the bottom of the screen.
  */
 export function createBanner(rt: Runtime) {
   let mounted: { ctx: ExtensionContext; tui?: { requestRender(): void } } | undefined;
@@ -135,7 +139,7 @@ export function createBanner(rt: Runtime) {
             return [pad + theme.fg(b.level, text)];
           },
         };
-      });
+      }, { placement: "belowEditor" });
     },
     reset(): void { mounted = undefined; },
   };

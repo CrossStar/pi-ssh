@@ -61,6 +61,8 @@
 
 - 横幅与 pi-always-on 小部件上下跳动：Pi 的 `setExtensionWidget` 先删再插 Map，每次 `setWidget(key, …)` 都把该小部件移到最后；pi-ssh 每次状态变化（包括断线时每秒）都重新 setWidget，于是和 ao 的小部件（ao 每次刷新也 setWidget）轮流换位。修法：`createBanner` 每个会话只挂载一次，组件渲染时读实时状态，之后的变化只 `requestRender()`；回到本地才卸载。`tests/badge.test.ts` 新增 1 项。
 
+- 用户要求横幅完全不跳：改为 `placement: "belowEditor"`。输入框上方是 ao 进度等经常增减行数的小部件，夹在中间的东西会跟着动；输入框下方的内容贴着屏幕底部，只挂一次就不再变位。下方区域目前只有 pi-subagents 的 fleet 列表（同样只挂一次）。
+
 ## 踩过的坑
 
 - **ssh2 快速命令丢退出码**：在 moon 上 3/15 次 `exit` 事件在 exec 回调之前就发出，监听不到。改为读取 `close` 事件的参数（ssh2 会重复携带退出码）。测试里加了 30 次快速命令的回归检查。
