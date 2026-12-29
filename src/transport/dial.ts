@@ -23,6 +23,20 @@ export interface CredentialCache {
   passphrases: Map<string, string>;
 }
 
+/**
+ * Which SSH agent to offer, like OpenSSH would. On Windows, SSH_AUTH_SOCK is often a
+ * Cygwin/MSYS socket file (Git Bash) that a native process cannot use; the Windows
+ * OpenSSH agent pipe and then Pageant are the native choices.
+ */
+export function defaultAgent(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, exists: (p: string) => boolean): string | undefined {
+  const sock = env.SSH_AUTH_SOCK;
+  if (platform !== "win32") return sock || undefined;
+  if (sock && /^[/\\][/\\]\.[/\\]pipe[/\\]/.test(sock)) return sock;
+  const pipe = "\\\\.\\pipe\\openssh-ssh-agent";
+  if (exists(pipe)) return pipe;
+  return "pageant";
+}
+
 export function createCredentialCache(): CredentialCache {
   return { passwords: new Map(), passphrases: new Map() };
 }
@@ -228,6 +242,8 @@ function connectHop(hop: Hop, sock: Duplex, opts: DialOptions, proxy?: ProxyStre
       if (settled) return;
       if (cancelled) return fail(new DialError("cancelled", `Connection to ${hop.label} cancelled`));
       if (err instanceof DialError) return fail(err);
+      // An unusable agent is not fatal: ssh2 reports it and moves on to the next method itself.
+      if (err.level === "agent") { lastAuthError ||= `ssh agent ${opts.agent} unusable: ${err.message}`; return; }
       if (err.level === "client-authentication") {
         const detail = lastAuthError ? ` (${lastAuthError})` : "";
         return fail(new DialError("auth", `Authentication to ${hop.label} failed${detail}`));

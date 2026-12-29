@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, realpathSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Route, Hop } from "../src/transport/config.ts";
-import { createCredentialCache, dial, DialError, type DialOptions, type Prompter } from "../src/transport/dial.ts";
+import { createCredentialCache, defaultAgent, dial, DialError, type DialOptions, type Prompter } from "../src/transport/dial.ts";
 import { HostKeyStore, hostId } from "../src/transport/hostkeys.ts";
 import { Session, OfflineError } from "../src/transport/session.ts";
 import type { Client } from "ssh2";
@@ -234,4 +234,32 @@ test("session: a patient ready() while offline retries at once instead of waitin
   assert.equal(session.state.state, "offline");
   assert.notEqual(since, undefined);
   session.disconnect();
+});
+
+test("an unusable ssh agent is skipped, not fatal: the key file still logs in", async () => {
+  // Windows: SSH_AUTH_SOCK from Git Bash is a Cygwin socket file native Node cannot use.
+  // Here: an agent socket that does not exist fails the same way (ssh2 error level "agent").
+  const pair = keyPair();
+  const keyFile = join(home, "id_agentless");
+  writeFileSync(keyFile, pair.private, { mode: 0o600 });
+  const server = await startServer({ home, authorizedKey: pair.public });
+  cleanups.push(() => server.close());
+  const store = memStore();
+  const opts = options(store, { prompter: prompter({ trust: true }), agent: join(home, "no-such-agent.sock"), readKey: (f) => (f === keyFile ? Buffer.from(pair.private) : undefined) });
+  // identitiesOnly false, like a Host block without IdentitiesOnly: the agent is tried first.
+  const route: Route = { target: hop(server.port, { identityFiles: [keyFile], explicitIdentity: true, identitiesOnly: false }), jumps: [], ignored: [] };
+  const d = await dial(route, opts);
+  assert.equal(await runPwd(d.client), join(home, "work"));
+  d.close();
+});
+
+
+test("agent choice: SSH_AUTH_SOCK on POSIX; on Windows only a named pipe, else the OpenSSH pipe, else Pageant", () => {
+  const no = () => false, yes = () => true;
+  assert.equal(defaultAgent({ SSH_AUTH_SOCK: "/tmp/a.sock" }, "linux", no), "/tmp/a.sock");
+  assert.equal(defaultAgent({}, "darwin", no), undefined);
+  assert.equal(defaultAgent({ SSH_AUTH_SOCK: "/tmp/ssh-XX/agent.1" }, "win32", yes), "\\\\.\\pipe\\openssh-ssh-agent");
+  assert.equal(defaultAgent({ SSH_AUTH_SOCK: "/tmp/ssh-XX/agent.1" }, "win32", no), "pageant");
+  assert.equal(defaultAgent({ SSH_AUTH_SOCK: "\\\\.\\pipe\\custom" }, "win32", no), "\\\\.\\pipe\\custom");
+  assert.equal(defaultAgent({}, "win32", yes), "\\\\.\\pipe\\openssh-ssh-agent");
 });

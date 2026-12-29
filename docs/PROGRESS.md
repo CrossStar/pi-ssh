@@ -55,6 +55,8 @@
 
 - 用户要求：去掉底栏 `ssh moon:~/…`，横幅文字居中。底栏状态整个移除（`statusText`/`setStatus` 删掉），它表达的状态（连接中、失败、断线时长）并入 `bannerText`，横幅成为唯一状态显示；`centerLine` 让文字居中（之后按用户要求去掉两侧横线，只用空格居中）。`tests/badge.test.ts` 8 项。
 
+- Windows 连接失败（用户报 `Cannot connect to moon: Invalid cygwin unix socket path`）：ssh2 在 Windows 上把非命名管道的 `SSH_AUTH_SOCK`（Git Bash/MSYS 的 socket 文件）当 Cygwin agent 读，失败；而且 dial 把 ssh2 的 `level: "agent"` 错误当成致命网络错误，直接放弃连接，没有轮到 IdentityFile。另一种情形：不设 SSH_AUTH_SOCK 时回退到 pageant/系统 agent，agent 没有密钥时报 `Failed to retrieve identities from agent`，同样整条连接失败。修法：(1) agent 错误只记录、不致命，ssh2 自己会接着试下一个方法；(2) `defaultAgent`：POSIX 用 SSH_AUTH_SOCK；Windows 只接受命名管道形式的 SSH_AUTH_SOCK，否则用存在的 `\\.\pipe\openssh-ssh-agent`，再否则 pageant。验证：在真实 Windows Node 上用 Runtime 连 moon，已安装版本两种情形都失败（与用户报错一致），修复版本两种都连上（约 150ms）；`tests/transport.test.ts` 新增 2 项（不可用 agent 不致命——修复前失败、修复后通过；agent 选择规则）。
+
 ## 踩过的坑
 
 - **ssh2 快速命令丢退出码**：在 moon 上 3/15 次 `exit` 事件在 exec 回调之前就发出，监听不到。改为读取 `close` 事件的参数（ssh2 会重复携带退出码）。测试里加了 30 次快速命令的回归检查。

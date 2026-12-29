@@ -1,9 +1,9 @@
 // The live pi-ssh state shared by the command, footer and (later) the tools.
-import { readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { defaultSource, describeRoute, parseTargetArgs, resolveRoute, type ConfigSource, type Route, type TargetArgs } from "./transport/config.ts";
-import { createCredentialCache, dial, type CredentialCache, type Prompter } from "./transport/dial.ts";
+import { createCredentialCache, defaultAgent, dial, type CredentialCache, type Prompter } from "./transport/dial.ts";
 import { HostKeyStore } from "./transport/hostkeys.ts";
 import { sh, shPath } from "./transport/quote.ts";
 import { Session, defaultBackoff, type StateInfo } from "./transport/session.ts";
@@ -75,7 +75,7 @@ export class Runtime {
         credentials: this.credentials,
         prompter,
         readKey: (p) => { try { return readFileSync(p); } catch { return undefined; } },
-        agent: process.env.SSH_AUTH_SOCK || (process.platform === "win32" ? "pageant" : undefined),
+        agent: defaultAgent(process.env, process.platform, existsSync),
         hopTimeoutMs: this.settings.hopTimeoutMs,
         keepaliveIntervalMs: this.settings.keepaliveIntervalMs,
         keepaliveCountMax: this.settings.keepaliveCountMax,
