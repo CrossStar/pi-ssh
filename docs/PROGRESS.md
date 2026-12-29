@@ -59,6 +59,8 @@
 
 - raspi 上 bash/grep/find 报 `Remote host has no setsid`：误报。raspi 登录 shell 是 fish，sshd 用 `fish -c <exec 字符串>` 执行命令，pi-ssh 的 sh 脚本 fish 解析不了，探测脚本无输出，被当成没有 setsid。只读 SFTP 的 read/ls/write/edit 不受影响。测试服务器固定 `/bin/sh -c`，所以没测出来。修法：`Session.exec` 的 exec 字符串固定为 `/bin/sh -s`（任何 shell 都能原样执行），脚本经 stdin 发送并包在 `{ … }` 里，sh 先读完整个块再执行，命令读 stdin 也吃不掉后续脚本；用户命令本来就由 `/bin/bash -c` 执行。探测失败改报"远端无法运行 /bin/sh 探测脚本"并附输出。测试：fixtures 加 `loginShell`，`tests/shell.test.ts` 5 项（fish 下脚本/探测/bash 语法/退出码、读 stdin 的命令、grep/find/cd、坏 shell 的报错）；还原旧 exec 方式后其中 2 项失败。真机：raspi 上 bash（`[[ ]]`、数组、退出码 3）、grep、find 全部成功。
 
+- 横幅与 pi-always-on 小部件上下跳动：Pi 的 `setExtensionWidget` 先删再插 Map，每次 `setWidget(key, …)` 都把该小部件移到最后；pi-ssh 每次状态变化（包括断线时每秒）都重新 setWidget，于是和 ao 的小部件（ao 每次刷新也 setWidget）轮流换位。修法：`createBanner` 每个会话只挂载一次，组件渲染时读实时状态，之后的变化只 `requestRender()`；回到本地才卸载。`tests/badge.test.ts` 新增 1 项。
+
 ## 踩过的坑
 
 - **ssh2 快速命令丢退出码**：在 moon 上 3/15 次 `exit` 事件在 exec 回调之前就发出，监听不到。改为读取 `close` 事件的参数（ssh2 会重复携带退出码）。测试里加了 30 次快速命令的回归检查。
