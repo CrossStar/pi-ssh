@@ -1,11 +1,10 @@
 // Make "this ran on the remote host" hard to miss: a banner above the editor
 // while connected, and a host badge on every tool row that ran remotely.
-import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Runtime } from "../runtime.ts";
 import { formatMs } from "../transport/time.ts";
 
-const WIDGET_KEY = "pi-ssh";
 /** Tools pi-ssh overrides; only their rows get a badge. */
 export const REMOTE_TOOLS = new Set(["bash", "read", "write", "edit", "ls", "grep", "find"]);
 
@@ -78,7 +77,7 @@ export function registerBadges(pi: ExtensionAPI, rt: Runtime): void {
   });
 }
 
-/** Banner text, or undefined when tools run locally. The only place pi-ssh shows its state. */
+/** State text, or undefined when tools run locally. The only place pi-ssh shows its state (see statusLabel). */
 export function bannerText(rt: Runtime, now = Date.now()): { text: string; level: "warning" | "error" | "muted" } | undefined {
   const s = rt.state;
   const h = s.label ?? host(rt);
@@ -95,52 +94,14 @@ export function bannerText(rt: Runtime, now = Date.now()): { text: string; level
   }
 }
 
-/** `⇄ label` centered in `width` with plain spaces; never wider than `width`. */
-export function centerLine(label: string, width: number): { pad: string; text: string } {
-  const text = truncateToWidth(`⇄ ${label}`, Math.max(0, width));
-  return { pad: " ".repeat(Math.floor(Math.max(0, width - visibleWidth(text)) / 2)), text };
-}
-
-/** Show or clear the banner. Called whenever pi-ssh's state may have changed. */
 /**
- * The banner widget, registered once per session.
+ * pi-ssh's footer status: `⇄ host · dir`, coloured by connection state.
  *
- * Pi keeps widgets in insertion order and every setWidget() call re-inserts its
- * key at the end, so calling it on each state change would make the banner swap
- * places with other extensions' widgets. Instead the component is mounted once,
- * reads the live state when it renders, and later changes only request a render.
- * It is unmounted only when tools go back to running locally.
- *
- * It sits below the editor: widgets above the editor (job progress and the like)
- * grow and shrink often, and anything between them and the editor moves with them.
- * Below the editor the line stays anchored to the bottom of the screen.
+ * A footer status, not a widget: Pi sorts statuses by key on one fixed line, so
+ * it never moves when other extensions' widgets above the editor grow, shrink or
+ * re-register. Pi sanitises status text to a single line; we only colour it.
  */
-export function createBanner(rt: Runtime) {
-  let mounted: { ctx: ExtensionContext; tui?: { requestRender(): void } } | undefined;
-  return {
-    update(ctx: ExtensionContext): void {
-      const visible = !!bannerText(rt);
-      if (mounted && mounted.ctx !== ctx) mounted = undefined; // new session: its widgets were cleared
-      if (!visible) {
-        if (mounted) { mounted = undefined; ctx.ui.setWidget(WIDGET_KEY, undefined); }
-        return;
-      }
-      if (mounted) { mounted.tui?.requestRender(); return; }
-      const m: { ctx: ExtensionContext; tui?: { requestRender(): void } } = { ctx };
-      mounted = m;
-      ctx.ui.setWidget(WIDGET_KEY, (tui, theme) => {
-        m.tui = tui;
-        return {
-          invalidate() {},
-          render(width: number) {
-            const b = bannerText(rt);
-            if (!b) return [];
-            const { pad, text } = centerLine(b.text, width);
-            return [pad + theme.fg(b.level, text)];
-          },
-        };
-      }, { placement: "belowEditor" });
-    },
-    reset(): void { mounted = undefined; },
-  };
+export function statusLabel(rt: Runtime, theme: { fg(color: string, text: string): string }, now = Date.now()): string | undefined {
+  const b = bannerText(rt, now);
+  return b && theme.fg(b.level, `⇄ ${b.text.replace(/^remote · /, "")}`);
 }

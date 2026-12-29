@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { bannerText, centerLine, createBanner, markRemote, prefixLines, registerBadges, rowHost } from "../src/ui/badge.ts";
+import { bannerText, markRemote, statusLabel, prefixLines, registerBadges, rowHost } from "../src/ui/badge.ts";
 
 const theme = { inverse: (s: string) => `[${s}]`, bold: (s: string) => s, fg: (_c: string, s: string) => s } as any;
 
@@ -81,45 +81,13 @@ test("the banner carries every connection state (there is no footer status)", ()
   assert.match(bannerText(fakeRt("moon", "failed"))!.text, /failed · \/ssh reconnect/);
 });
 
-test("the banner label is centered with spaces, no rule, and never wider than the terminal", () => {
-  for (const width of [80, 81, 30, 12, 3]) {
-    const { pad, text } = centerLine("remote · moon · ~/proj", width);
-    assert.match(pad, /^ *$/);
-    assert.ok(!text.includes("─"));
-    const right = width - pad.length - visibleWidth(text);
-    assert.ok(right >= 0 && right - pad.length >= 0 && right - pad.length <= 1, `centered at ${width}`);
-  }
-  assert.ok(visibleWidth(centerLine("x".repeat(200), 40).text) <= 40, "a long label is truncated");
+test("the footer status is one short coloured segment: ⇄ host · dir", () => {
+  const theme = { fg: (c: string, s: string) => `<${c}>${s}</${c}>` };
+  assert.equal(statusLabel(fakeRt(), theme), undefined, "nothing while tools run locally");
+  assert.equal(statusLabel(fakeRt("moon"), theme), "<warning>⇄ moon · ~/proj</warning>");
+  const down = fakeRt("moon", "offline");
+  down.state.downSince = 1_000;
+  assert.equal(statusLabel(down, theme, 66_000), "<error>⇄ moon · offline 1m05s · ~/proj</error>");
+  assert.ok(!/[\n\r\t]/.test(statusLabel(fakeRt("moon"), theme)!), "single line");
 });
 
-test("the banner is mounted once: state changes re-render it in place instead of re-inserting it", () => {
-  // Pi re-inserts a widget at the end on every setWidget(key, …), which made the banner
-  // trade places with other extensions' widgets each time pi-ssh's state changed.
-  const calls: Array<string | undefined> = [];
-  let renders = 0;
-  let component: any;
-  const ctx = (): any => ({ ui: { setWidget: (key: string, f: any, opts?: any) => {
-    calls.push(f ? "set" : "clear");
-    if (f) assert.equal(opts?.placement, "belowEditor", "kept apart from the busy area above the editor");
-    component = f?.({ requestRender: () => { renders++; } }, { fg: (_c: string, s: string) => s });
-  } } });
-  const rt = fakeRt("moon");
-  const banner = createBanner(rt);
-  const a = ctx();
-  banner.update(a);
-  assert.match(component.render(40)[0], /⇄ remote · moon · ~\/proj/);
-  rt.state.state = "reconnecting"; banner.update(a);
-  rt.state.state = "connected"; banner.update(a);
-  banner.update(a);
-  assert.deepEqual(calls, ["set"], "no further setWidget while the banner stays visible");
-  assert.equal(renders, 3);
-  rt.state.state = "reconnecting";
-  assert.match(component.render(60)[0], /reconnecting/, "renders the live state");
-  rt.endpoint = undefined; rt.state.state = "idle"; banner.update(a);
-  banner.update(a);
-  assert.deepEqual(calls, ["set", "clear"], "removed once when tools go local");
-  // A new session context (after /new or /resume Pi cleared all widgets) mounts again.
-  rt.endpoint = { args: { destination: "moon" } }; rt.state.state = "connected";
-  banner.update(a); banner.update(ctx());
-  assert.deepEqual(calls, ["set", "clear", "set", "set"]);
-});

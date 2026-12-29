@@ -28,9 +28,9 @@
 | 内置工具改到远端执行 | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls` |
 | `!` 和 `!!` 命令 | 你输入的 shell 命令同样在远端执行 |
 | `ssh` 工具 | 智能体自己连接（可直接指定远端目录）、切换远端目录、查看状态、断开；与 `/ssh` 共用同一实现，顺序执行 |
-| 远端标识 | 连接期间输入框下方居中显示 `⇄ remote · 主机 · 目录`（断线时红色）；远端执行的工具行前加黄色 `⇄ 主机 │`，依据结果里的 `details.sshHost`，恢复会话后照样正确；徽标包裹下游渲染器，pi-ssh 需排在改写内置工具显示的插件之前 |
+| 远端标识 | 连接期间底栏状态行显示 `⇄ 主机 · 目录`（黄色，断线时红色）；远端执行的工具行前加黄色 `⇄ 主机 │`，依据结果里的 `details.sshHost`，恢复会话后照样正确；徽标包裹下游渲染器，pi-ssh 需排在改写内置工具显示的插件之前 |
 | `ssh_job` 工具 | 查看、等待、读取输出、结束一条还在远端运行的命令 |
-| 状态显示 | 不占底栏；输入框下方居中一行显示主机、远端目录、连接状态（连接中 / 已连接 / 重连中 / 离线 / 失败，断线时附已断开时长） |
+| 状态显示 | 底栏状态行（key `pi-ssh`，按 key 排序在 always-on 的 `ao` 右边）显示主机、远端目录、连接状态（连接中 / 已连接 / 重连中 / 离线 / 失败，断线时附已断开时长）；不用小部件，因为输入框上下的小部件会随其他插件增减、重新注册而换位 |
 | 系统提示 | 每轮注明远端主机（SSH 别名）和远端目录，说明本地目录只是 Pi 自己的位置 |
 
 第一版不做：端口转发、服务器记忆、多台远端同时连接。
@@ -44,7 +44,7 @@ pi-ssh/
   src/jobs/         脱离式执行：启动、续读、查询、结束、清理
   src/fs/           远端文件操作：读、写、编辑，带截止时间和哈希核对
   src/tools/        替换内置工具；ssh_job
-  src/ui/           /ssh 命令、远端标识横幅与徽标、系统提示片段
+  src/ui/           /ssh 命令、底栏状态与工具行徽标、系统提示片段
   tests/            单元测试；带故障注入的集成测试（§9）
 ```
 
@@ -207,7 +207,7 @@ setsid bash -c '
 - 不提供 `renderCall`、`renderResult`：继承内置渲染器，也让界面插件照常接管显示。
 - `pi.on("user_bash")` 接管 `!` 命令。
 - `pi.on("before_agent_start")` 追加系统提示片段（远端主机、远端目录、bash 与长任务的分工）。
-- `ctx.ui.setWidget("pi-ssh", …)` 在输入框下方（belowEditor）显示状态横幅（不用底栏）。
+- `ctx.ui.setStatus("pi-ssh", …)` 在底栏状态行显示连接状态。
 - `pi.registerCommand("ssh")`、`pi.registerTool("ssh_job")`。
 - 连接状态按会话保存在 `pi.appendEntry("pi-ssh", …)`（只存主机与目录，不存凭据），`/reload` 或恢复会话时自动重连。
 
@@ -221,7 +221,7 @@ sydney-kit 原有的 SSH 功能（`vendor/pi-ssh-remote`、`src/ssh/`、`entries
 
 - sydney-kit 只做显示，不再替换任何工具的执行。随之删除：本地 `write` 快照（`src/tools/write-snapshot.ts`）、入口间协调 `deferLocalSnapshot`、`remote` 工具的名字特判、`sydneyShell`/`sydneyWrite`/`sydneyDiffPatch` 字段的读取、`ssh2` 与 `ssh-config` 依赖、`features.ssh`。
 - 差异显示改为只读宿主约定的 `details.patch`。
-- 已接受的损失：只装 sydney-kit 时本地 `write` 不再显示修改前后对比（Pi 内置 `write` 不返回 patch）；命令卡片不再显示主机标签（主机改由 pi-ssh 的横幅和工具行徽标显示）。
+- 已接受的损失：只装 sydney-kit 时本地 `write` 不再显示修改前后对比（Pi 内置 `write` 不返回 patch）；命令卡片不再显示主机标签（主机改由 pi-ssh 的底栏状态和工具行徽标显示）。
 
 ### 8.2 作业管理插件（例如 pi-always-on）
 

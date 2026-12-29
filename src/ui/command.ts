@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Prompter } from "../transport/dial.ts";
 import type { Runtime, Saved } from "../runtime.ts";
-import { createBanner } from "./badge.ts";
+import { statusLabel } from "./badge.ts";
 import { askSecret } from "./secret.ts";
 
 export const ENTRY_TYPE = "pi-ssh";
@@ -46,12 +46,12 @@ function hostAliases(): string[] {
 export function registerUi(pi: ExtensionAPI, rt: Runtime): void {
   let ctxRef: ExtensionContext | undefined;
   let ticker: NodeJS.Timeout | undefined;
-  const banner = createBanner(rt);
+  const STATUS_KEY = "pi-ssh"; // sorts after "ao", so it sits right of always-on's status
 
   const render = () => {
     const ctx = ctxRef;
     if (!ctx?.hasUI) return;
-    try { banner.update(ctx); } catch { ctxRef = undefined; }
+    try { ctx.ui.setStatus(STATUS_KEY, statusLabel(rt, ctx.ui.theme)); } catch { ctxRef = undefined; }
     const down = ["reconnecting", "offline"].includes(rt.state.state);
     if (down && !ticker) { ticker = setInterval(render, 1000); ticker.unref(); }
     if (!down && ticker) { clearInterval(ticker); ticker = undefined; }
@@ -85,7 +85,6 @@ export function registerUi(pi: ExtensionAPI, rt: Runtime): void {
   pi.on("session_shutdown", async () => {
     if (ticker) clearInterval(ticker);
     ticker = undefined;
-    banner.reset();
     rt.disconnect();
     ctxRef = undefined;
   });
