@@ -64,7 +64,7 @@ export function registerBadges(pi: ExtensionAPI, rt: Runtime): void {
           render(width: number) {
             const h = rowHost(rt, state.sshResult);
             if (!h) return component.render(width);
-            const badge = theme.inverse(theme.bold(theme.fg("warning", ` ${h} `))) + " ";
+            const badge = theme.fg("warning", `⇄ ${h}`) + theme.fg("dim", " │ ");
             return prefixLines(component.render(width - visibleWidth(badge)), badge, width);
           },
         };
@@ -84,7 +84,7 @@ export function bannerText(rt: Runtime): { text: string; level: "warning" | "err
   const where = rt.displayCwd() ?? "";
   const s = rt.state.state;
   const tag = s === "connected" ? "" : ` · ${s}`;
-  return { text: ` REMOTE · ${h}${tag} · tools run on ${h}${where ? ` in ${where}` : ""} `, level: s === "connected" ? "warning" : "error" };
+  return { text: `remote · ${h}${tag}${where ? ` · ${where}` : ""}`, level: s === "connected" ? "warning" : "error" };
 }
 
 /** Show or clear the banner. Called whenever pi-ssh's state may have changed. */
@@ -95,9 +95,9 @@ export function showBanner(ctx: ExtensionContext, rt: Runtime): void {
     render(width: number) {
       const b = bannerText(rt);
       if (!b) return [];
-      const text = truncateToWidth(b.text, width);
-      const fill = "━".repeat(Math.max(0, width - visibleWidth(text)));
-      return [theme.inverse(theme.bold(theme.fg(b.level, text))) + theme.fg(b.level, fill)];
+      const text = truncateToWidth(`── ⇄ ${b.text} `, width);
+      const fill = "─".repeat(Math.max(0, width - visibleWidth(text)));
+      return [theme.fg(b.level, text) + theme.fg("dim", fill)];
     },
   }));
 }

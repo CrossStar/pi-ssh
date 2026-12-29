@@ -61,7 +61,7 @@ test("the renderer wraps whatever renders next, badges remote rows, and passes o
   const row = def.renderCall({}, theme, { state });
   def.renderResult({ details: { sshHost: "moon" } }, {}, theme, { state });
   const lines = row.render(40);
-  assert.ok(lines[0].startsWith("[ moon ] "), lines[0]);
+  assert.ok(lines[0].startsWith("⇄ moon │ "), lines[0]);
   assert.match(lines[0], /call w=31/, "inner renders in the remaining width");
   def.renderResult({ details: {} }, {}, theme, { state });
   assert.deepEqual(row.render(40), ["call w=40"]);
@@ -71,7 +71,7 @@ test("the renderer wraps whatever renders next, badges remote rows, and passes o
 
 test("banner text appears only while connected, and flags a down link", () => {
   assert.equal(bannerText(fakeRt()), undefined);
-  assert.deepEqual(bannerText(fakeRt("moon")), { text: " REMOTE · moon · tools run on moon in ~/proj ", level: "warning" });
+  assert.deepEqual(bannerText(fakeRt("moon")), { text: "remote · moon · ~/proj", level: "warning" });
   assert.equal(bannerText(fakeRt("moon", "reconnecting"))!.level, "error");
   assert.match(bannerText(fakeRt("moon", "offline"))!.text, /offline/);
 });
