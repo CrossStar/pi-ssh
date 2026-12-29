@@ -19,7 +19,7 @@ If the agent runs on the remote host, then a hang, an out-of-memory kill or a dr
 pi install git:github.com/CrossStar/pi-ssh
 ```
 
-Requires Pi ≥ 1.11. The remote needs a POSIX shell, `bash` and `setsid`. `systemd-run --user`, `rg`, `fd` and GNU `tail --pid` are used when present.
+Requires Pi ≥ 1.11. The remote needs `/bin/sh`, `bash` and `setsid`; your login shell can be anything (fish, zsh, csh…): pi-ssh runs its scripts with `/bin/sh` and your commands with `/bin/bash`, so bash syntax always works. Variables your login shell exports non-interactively (e.g. `set -gx` in `config.fish`) are inherited; aliases and functions are not. `systemd-run --user`, `rg`, `fd` and GNU `tail --pid` are used when present.
 
 ## Use
 
@@ -73,6 +73,8 @@ Design notes, in Chinese: `docs/DESIGN.md`. Progress log: `docs/PROGRESS.md`.
 ## Windows
 
 Works from a Windows machine against POSIX hosts. Pi's built-in read/edit/ls resolve paths with Windows rules, so pi-ssh hands them remote paths in an encoded form (`\\.\pi-ssh\...`) and translates back; results and errors show plain POSIX paths. `scripts/windows-smoke.mts` exercises the file tools from a real Windows Node.
+
+SSH agent on Windows: a `SSH_AUTH_SOCK` that is a named pipe is used; otherwise the Windows OpenSSH agent pipe if it exists, else Pageant. A Git Bash/Cygwin socket file is ignored, and an agent that fails is skipped in favour of your `IdentityFile`s.
 
 ## License
 

@@ -39,7 +39,6 @@ export async function streamLines(session: Session, command: string, onLine: (li
       if (opts.signal?.aborted) return reject(new Error("Operation aborted"));
       resolve({ code: typeof code === "number" ? code : null, stderr, stopped });
     });
-    channel.end();
   });
 }
 

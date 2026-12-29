@@ -24,6 +24,8 @@ export interface FakeServerOptions {
   authorizedKey?: string;
   /** Allow direct-tcpip forwarding (acting as a jump host). */
   allowForward?: boolean;
+  /** The user's login shell, which runs every exec string (`shell -c command`), as sshd does. Default /bin/sh. */
+  loginShell?: string;
 }
 
 /**
@@ -69,7 +71,7 @@ export async function startServer(opts: FakeServerOptions): Promise<FakeServer> 
         const session = accept();
         session.on("exec", (acceptExec, _reject, info) => {
           const stream = acceptExec();
-          const child = spawn("/bin/sh", ["-c", info.command], { cwd: opts.home, env: { ...process.env, HOME: opts.home } });
+          const child = spawn(opts.loginShell ?? "/bin/sh", ["-c", info.command], { cwd: opts.home, env: { ...process.env, HOME: opts.home } });
           stream.pipe(child.stdin);
           child.stdout.pipe(stream, { end: false });
           child.stderr.pipe(stream.stderr, { end: false });

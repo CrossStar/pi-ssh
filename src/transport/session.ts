@@ -232,15 +232,25 @@ export class Session {
     this.startLoop(reason);
   }
 
-  /** Open an exec channel with a deadline on the open itself. */
-  async exec(command: string, deadlineMs: number, signal?: AbortSignal): Promise<ClientChannel> {
+  /**
+   * Run a POSIX sh script on the host, with a deadline on opening the channel.
+   * The channel's stdin is already ended: callers only read from it.
+   *
+   * SSH hands the exec string to the user's login shell, which may be fish,
+   * csh or anything else. So the exec string is always `/bin/sh -s`, which every
+   * shell runs as is, and the script itself goes over stdin. The `{ … }` makes
+   * sh parse the whole script before running any of it, so a command that reads
+   * stdin cannot swallow the rest of the script.
+   */
+  async exec(script: string, deadlineMs: number, signal?: AbortSignal): Promise<ClientChannel> {
     const client = this.client();
     let late: ClientChannel | undefined;
     let timedOut = false;
     const open = new Promise<ClientChannel>((resolve, reject) => {
-      client.exec(command, (err, channel) => {
+      client.exec(REMOTE_SH, (err, channel) => {
         if (err) return reject(err);
         if (timedOut) { late = channel; channel.close(); return; }
+        channel.end(wrapScript(script));
         resolve(channel);
       });
     });
@@ -248,7 +258,7 @@ export class Session {
   }
 
   /** Run a short command and collect its output, with a deadline on the whole run. */
-  async run(command: string, opts: { deadlineMs: number; stdin?: string | Buffer; signal?: AbortSignal; maxBytes?: number }): Promise<{ stdout: Buffer; stderr: Buffer; code: number | null; signal?: string }> {
+  async run(command: string, opts: { deadlineMs: number; signal?: AbortSignal; maxBytes?: number }): Promise<{ stdout: Buffer; stderr: Buffer; code: number | null; signal?: string }> {
     const channel = await this.exec(command, opts.deadlineMs, opts.signal);
     const max = opts.maxBytes ?? 16 * 1024 * 1024;
     const work = new Promise<{ stdout: Buffer; stderr: Buffer; code: number | null; signal?: string }>((resolve, reject) => {
@@ -264,7 +274,6 @@ export class Session {
         const code = typeof c === "number" ? c : null;
         resolve({ stdout: Buffer.concat(out), stderr: Buffer.concat(err), code, ...(s ? { signal: s } : {}) });
       });
-      if (opts.stdin !== undefined) channel.end(opts.stdin); else channel.end();
     });
     return withDeadline(`remote command`, opts.deadlineMs, work, () => { try { channel.close(); } catch { /* ignore */ } }, opts.signal);
   }
@@ -285,6 +294,14 @@ export class Session {
     }
     return this.sftpPromise;
   }
+}
+
+/** The exec string sent to the login shell: plain enough for fish, csh, sh and the rest. */
+export const REMOTE_SH = "/bin/sh -s";
+
+/** The script as sh reads it from stdin: parsed whole before anything runs. */
+export function wrapScript(script: string): string {
+  return `{\n${script}\n}\n`;
 }
 
 export { DeadlineError };

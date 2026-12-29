@@ -57,6 +57,8 @@
 
 - Windows 连接失败（用户报 `Cannot connect to moon: Invalid cygwin unix socket path`）：ssh2 在 Windows 上把非命名管道的 `SSH_AUTH_SOCK`（Git Bash/MSYS 的 socket 文件）当 Cygwin agent 读，失败；而且 dial 把 ssh2 的 `level: "agent"` 错误当成致命网络错误，直接放弃连接，没有轮到 IdentityFile。另一种情形：不设 SSH_AUTH_SOCK 时回退到 pageant/系统 agent，agent 没有密钥时报 `Failed to retrieve identities from agent`，同样整条连接失败。修法：(1) agent 错误只记录、不致命，ssh2 自己会接着试下一个方法；(2) `defaultAgent`：POSIX 用 SSH_AUTH_SOCK；Windows 只接受命名管道形式的 SSH_AUTH_SOCK，否则用存在的 `\\.\pipe\openssh-ssh-agent`，再否则 pageant。验证：在真实 Windows Node 上用 Runtime 连 moon，已安装版本两种情形都失败（与用户报错一致），修复版本两种都连上（约 150ms）；`tests/transport.test.ts` 新增 2 项（不可用 agent 不致命——修复前失败、修复后通过；agent 选择规则）。
 
+- raspi 上 bash/grep/find 报 `Remote host has no setsid`：误报。raspi 登录 shell 是 fish，sshd 用 `fish -c <exec 字符串>` 执行命令，pi-ssh 的 sh 脚本 fish 解析不了，探测脚本无输出，被当成没有 setsid。只读 SFTP 的 read/ls/write/edit 不受影响。测试服务器固定 `/bin/sh -c`，所以没测出来。修法：`Session.exec` 的 exec 字符串固定为 `/bin/sh -s`（任何 shell 都能原样执行），脚本经 stdin 发送并包在 `{ … }` 里，sh 先读完整个块再执行，命令读 stdin 也吃不掉后续脚本；用户命令本来就由 `/bin/bash -c` 执行。探测失败改报"远端无法运行 /bin/sh 探测脚本"并附输出。测试：fixtures 加 `loginShell`，`tests/shell.test.ts` 5 项（fish 下脚本/探测/bash 语法/退出码、读 stdin 的命令、grep/find/cd、坏 shell 的报错）；还原旧 exec 方式后其中 2 项失败。真机：raspi 上 bash（`[[ ]]`、数组、退出码 3）、grep、find 全部成功。
+
 ## 踩过的坑
 
 - **ssh2 快速命令丢退出码**：在 moon 上 3/15 次 `exit` 事件在 exec 回调之前就发出，监听不到。改为读取 `close` 事件的参数（ssh2 会重复携带退出码）。测试里加了 30 次快速命令的回归检查。

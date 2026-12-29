@@ -57,6 +57,10 @@ export class Jobs {
     if (this.probed?.generation === gen) return this.probed.probe;
     const r = await this.session.run(probeScript(), { deadlineMs: this.opts.quickMs });
     const probe = parseProbe(r.stdout.toString("utf8"));
+    if (!probe.user) {
+      const said = (r.stderr.toString("utf8").trim() || r.stdout.toString("utf8").trim()).slice(0, 300);
+      throw new JobError(`The remote host could not run pi-ssh's /bin/sh probe (exit ${r.code})${said ? `: ${said}` : ""}`);
+    }
     if (!probe.setsid) throw new JobError("Remote host has no `setsid`; pi-ssh needs it to keep commands alive across disconnects");
     this.probed = { generation: gen, probe };
     if (this.cleanedGeneration !== gen) {
@@ -140,7 +144,6 @@ export class Jobs {
           const m = stderr.match(/PISSH_(EXIT|GONE|LOST|NOPID)\s*(\S*)/);
           finish(m ? { status: `${m[1]} ${m[2]}`.trim() } : { error: new Error("connection lost while streaming output") });
         });
-        channel.end();
       });
       if (result.aborted) { await this.killSoon(id); return { kind: "aborted", id }; }
       if (result.timedOut) { if (o.killOnTimeout !== false) await this.killSoon(id); return { kind: "timeout", id }; }
