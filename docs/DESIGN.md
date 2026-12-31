@@ -11,7 +11,7 @@
 1. **不卡死**。远端卡住、BeeGFS 卡住、断网时，Pi 照常响应；每个工具调用在截止时间内返回明确状态。
 2. **内存吃满只结束那条命令**。不殃及 sshd、登录 shell、VS Code 远程服务。moon 上每个用户只有 6 GiB 内存配额，没有交换空间。
 3. **断网不丢命令**。命令在远端继续运行，重连后补齐输出，不会重复执行。
-4. **解耦**。只用 Pi 宿主的公开接口，不调用、不读取其他插件的接口和数据。
+4. **解耦**。只用 Pi 宿主的公开接口，不调用、不读取其他插件的接口和数据；对外只提供不点名任何插件的中立事件协议（§8.3）。
 
 非目标：
 
@@ -45,6 +45,7 @@ pi-ssh/
   src/fs/           远端文件操作：读、写、编辑，带截止时间和哈希核对
   src/tools/        替换内置工具；ssh_job
   src/ui/           /ssh 命令、底栏状态与工具行徽标、系统提示片段
+  src/events.ts     供其他插件使用的中立事件协议（§8.3）
   tests/            单元测试；带故障注入的集成测试（§9）
 ```
 
@@ -209,11 +210,12 @@ setsid bash -c '
 - `pi.on("before_agent_start")` 追加系统提示片段（远端主机、远端目录、bash 与长任务的分工）。
 - `ctx.ui.setStatus("pi-ssh", …)` 在底栏状态行显示连接状态。
 - `pi.registerCommand("ssh")`、`pi.registerTool("ssh_job")`。
+- `pi.events` 上的中立事件协议（§8.3），在 `session_start` 注册、`session_shutdown` 注销。
 - 连接状态按会话保存在 `pi.appendEntry("pi-ssh", …)`（只存主机与目录，不存凭据），`/reload` 或恢复会话时自动重连。
 
 ## 8. 与其他插件的关系
 
-遵守解耦原则：不调用其他插件的接口，不读取它们的数据，也不为它们提供接口。
+遵守解耦原则：不调用其他插件的接口，不读取它们的数据。对外只提供一套中立事件协议（§8.3）：协议不点名任何插件，pi-ssh 只提供、不消费，也不知道谁在用。
 
 ### 8.1 sydney-kit
 
@@ -236,6 +238,33 @@ sydney-kit 原有的 SSH 功能（`vendor/pi-ssh-remote`、`src/ssh/`、`entries
 典型流程：pi-ssh 改代码、跑冒烟测试 → `ao_run`（`exec` 与 pi-ssh 用同一个机器名，`cwd` 省略时用 ao 配置的 `hub.peers.<名字>.cwd`）→ 结束本轮 → `<ao-events>` 回报 → `ao_inspect` 看摘要，必要时用 pi-ssh `read` 读运行目录里的完整日志 → 修复后重新提交。
 
 pi-ssh 的系统提示和“命令仍在运行”的提示只用通用说法（“长任务交给你环境中的作业管理工具”），不点名任何插件。pi-ssh 不读 `ao.run.v1` 运行目录格式，不提供“转交”功能。
+
+### 8.3 中立事件协议
+
+插件的钩子里调用不了工具，但有的插件需要知道工具在哪台主机、哪个目录执行，或者要在远端跑一条命令。pi-ssh 在 Pi 进程内的事件总线 `pi.events` 上提供下面的协议（`src/events.ts`），请求与回复的形状沿用常见的跨插件 RPC 约定：
+
+- 请求：`pi.events.emit(通道, { requestId, ...参数 })`
+- 回复：`pi.events.emit(\`${通道}:reply:${requestId}\`, { success: true, data } | { success: false, error })`
+
+`RemoteState` = `{ connected: boolean, host?: string, cwd?: string }`。`host` 与工具结果里的 `details.sshHost` 相同（`~/.ssh/config` 别名或输入的目标）；`cwd` 是远端工作目录的绝对路径。`connected` 表示此刻可用：连接正常且远端目录已确定；连接中、重连中、离线时都为 `false`，此时不带 `host` 和 `cwd`。
+
+| 通道 | 参数 | 回复 `data` | 说明 |
+| --- | --- | --- | --- |
+| `remote:rpc:ping` | 无 | `{ protocol: 1 }` | 探测协议是否存在及版本 |
+| `remote:rpc:state` | 无 | `RemoteState` | 当前状态 |
+| `remote:rpc:exec` | `command`、`cwd?`、`stdin?`、`timeoutMs?` | `{ exitCode, stdout, stderr, timedOut, truncated? }` | 在当前连接上执行一条命令，见下 |
+| `remote:state`（广播） | — | payload 为 `RemoteState` | 连接成功、断开（含意外断线）、`cd` 改了远端目录、重连成功（含恢复会话后自动重连）、插件卸载时发出；状态没变时不重复发 |
+
+`remote:rpc:exec` 的约定：
+
+- 复用已认证的同一条 SSH 连接，每次开一个 exec 通道，不另开登录。exec 字符串仍是 `/bin/sh -s`（§5 之外的同一套方式，兼容 fish 等登录 shell），命令由 `/bin/bash -c` 执行。
+- `cwd` 省略时用 pi-ssh 当前的远端目录；相对路径基于当前远端目录，`~` 展开为远端 home。目录进不去时，命令不执行，返回 `exitCode: 1`，stderr 附 `cd` 的报错。
+- `stdin`（UTF-8 字符串）以 base64 here-document 形式和脚本一起送到远端，解码后作为命令的标准输入，读完即 EOF；不给 `stdin` 时标准输入是 `/dev/null`。不能在脚本之后直接写入通道：脚本本身经由通道的 stdin 送达，dash 会预读，后续字节会被吞掉。
+- 超时（默认 60 秒）：远端有 GNU `timeout` 时由它结束命令的整个进程组（先 TERM，2 秒后 KILL）；本地另有截止时间（超时后再等 5 秒）关闭通道并立即回复，链路卡死时也不会挂住。超时回复 `timedOut: true`、`exitCode: null`，附已收到的输出。
+- stdout、stderr 分开收集，各保留前 1 MB，超出的尾部丢弃并带 `truncated: true`。
+- 没有可用连接（未连接、连接中、重连中、离线）时立即回复 `{ success: false, error: "not connected" }`，不排队等待重连。运行中断线回复错误，不转成脱离式作业。
+- 可以并发；同时最多占用 4 个通道（sshd 默认每条连接 10 个会话，给工具留余量），其余请求排队。
+- 不走 bash 工具的那一套：没有作业目录、内存限制、`PI_*` 环境变量处理，不显示徽标，也不出现在界面上。
 
 ## 9. 测试
 
@@ -270,3 +299,4 @@ pi-ssh 的系统提示和“命令仍在运行”的提示只用通用说法（�
 | 9 | 连接命令叫 `/ssh` | 不与 sydney-kit 旧功能的 `/remote` 同名，迁移期间不冲突 |
 | 10 | 任务目录放 `/tmp/pi-ssh-$USER/`（登录节点本地盘） | 避开 BeeGFS 卡顿；记录只用于续读一次命令的输出，节点重启后丢失可以接受（按 §5.4 报“退出状态未知”） |
 | 8 | 否决 SSHFS、Mutagen、远端运行智能体（tmux / Agent Host / pi-ahp） | 前者断线时卡住整个 Pi；后者见决策 1 |
+| 11 | 放宽“不为其他插件提供接口”：在 `pi.events` 上提供中立事件协议（§8.3），只提供、不消费、不点名插件 | 插件钩子里调用不了工具，却需要知道远端位置、在远端执行检查；中立协议不形成对某个插件的依赖，exec 复用已认证连接、不走作业机制，保持轻量 |

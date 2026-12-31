@@ -45,6 +45,26 @@ A `<remote_host>` section in the system prompt tells the model where its tools r
 
 `bash` is for commands that finish within minutes. Run training jobs and other long work through a proper job manager.
 
+## For other extensions
+
+Extension hooks cannot call tools, so pi-ssh offers a small, neutral protocol on Pi's event bus (`pi.events`). Requests are `emit(channel, { requestId, ...params })`, and the reply comes on `` `${channel}:reply:${requestId}` `` as `{ success: true, data }` or `{ success: false, error }`.
+
+| Channel | Params | Reply `data` |
+| --- | --- | --- |
+| `remote:rpc:ping` | none | `{ protocol: 1 }` |
+| `remote:rpc:state` | none | `{ connected, host?, cwd? }` |
+| `remote:rpc:exec` | `command`, `cwd?`, `stdin?`, `timeoutMs?` | `{ exitCode, stdout, stderr, timedOut, truncated? }` |
+
+`host` equals `details.sshHost` on tool results, and `cwd` is the absolute remote directory. `connected` is true only while the link is up. `exec` runs `bash -c` over the connection that is already authenticated. It starts in the current remote directory unless `cwd` says otherwise (relative paths resolve from there). `stdin` is fed to the command and then closed. The default timeout is 60 s; on timeout the remote process is ended and `timedOut` is true. stdout and stderr are kept separately, up to 1 MB each. While not connected the reply is `{ success: false, error: "not connected" }`. These calls do not use the job machinery, the memory limit or the UI.
+
+`remote:state` is broadcast with `{ connected, host?, cwd? }` on connect, disconnect (including a dropped link), a remote `cd` and a reconnect. If no one answers `ping`, pi-ssh is not loaded. Details are in `docs/DESIGN.md` §8.3.
+
+```ts
+const requestId = crypto.randomUUID();
+const off = pi.events.on(`remote:rpc:exec:reply:${requestId}`, (reply) => { off(); /* … */ });
+pi.events.emit("remote:rpc:exec", { requestId, command: "git status --short" });
+```
+
 ## SSH configuration
 
 pi-ssh speaks SSH itself (via [ssh2](https://github.com/mscdex/ssh2)) and reads a subset of `~/.ssh/config`:

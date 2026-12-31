@@ -1,5 +1,6 @@
 // pi-ssh: run Pi's tools on a remote host over SSH while the agent stays local.
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { registerRemoteEvents } from "./src/events.ts";
 import { Jobs } from "./src/jobs/jobs.ts";
 import { Runtime } from "./src/runtime.ts";
 import { registerBash, registerJobTool, remoteSection } from "./src/tools/bash.ts";
@@ -25,6 +26,11 @@ export default function piSsh(pi: ExtensionAPI) {
   else g[CREDENTIALS] = rt.credentials;
 
   const jobs = new Jobs(rt.session, { quickMs: rt.settings.quickMs, detachAfterMs: config.detachAfterMs });
+  // Neutral event protocol for other extensions (DESIGN §8.3). Bound to the session's
+  // lifecycle: registered before the saved connection is restored, so that reconnect is broadcast.
+  let offEvents: (() => void) | undefined;
+  pi.on("session_start", () => { offEvents ??= registerRemoteEvents(pi.events, rt); });
+  pi.on("session_shutdown", () => { offEvents?.(); offEvents = undefined; });
   registerUi(pi, rt);
   registerBadges(pi, rt);
   // Every overridden tool records where it ran (details.sshHost) for the row badge.

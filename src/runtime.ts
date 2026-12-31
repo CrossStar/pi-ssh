@@ -55,10 +55,33 @@ export class Runtime {
   readonly hostKeys: HostKeyStore;
   private source: ConfigSource;
   endpoint?: Endpoint;
-  /** Absolute remote working directory, set after connect. */
-  cwd?: string;
+  private _cwd?: string;
   /** Remote $HOME, learned at connect time. */
   home?: string;
+  private listeners = new Set<() => void>();
+  private connecting = 0;
+
+  /** Absolute remote working directory, set after connect. Changing it notifies onChange listeners. */
+  get cwd(): string | undefined { return this._cwd; }
+  set cwd(value: string | undefined) {
+    if (value === this._cwd) return;
+    this._cwd = value;
+    this.notify();
+  }
+
+  /** True while connect() is still settling the endpoint and cwd: the session may already be up, the rest is not. */
+  get settling(): boolean { return this.connecting > 0; }
+
+  /** Called after any change to the connection, host or cwd (not during connect(); once at its end). */
+  onChange(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => { this.listeners.delete(fn); };
+  }
+
+  private notify(): void {
+    if (this.connecting) return;
+    for (const fn of [...this.listeners]) { try { fn(); } catch { /* listener bugs must not break the runtime */ } }
+  }
 
   constructor(agentDir: string, opts: { settings?: Partial<Settings>; source?: ConfigSource; hostKeys?: HostKeyStore } = {}) {
     this.settings = { ...defaultSettings, ...opts.settings };
@@ -83,6 +106,7 @@ export class Runtime {
       offlineAfterMs: this.settings.offlineAfterMs,
       backoffMs: defaultBackoff,
     });
+    this.session.onChange(() => this.notify());
   }
 
   resolve(target: string): Endpoint {
@@ -94,22 +118,28 @@ export class Runtime {
   /** Connect and settle the remote cwd. `cwd` may be relative to $HOME or start with ~. */
   async connect(target: string, cwd: string | undefined, prompter?: Prompter): Promise<void> {
     const endpoint = this.resolve(target);
-    await this.session.connect(endpoint.route, endpoint.args.destination, prompter);
-    this.endpoint = endpoint;
+    this.connecting++;
     try {
-      this.home = await this.realpath("~");
-      this.cwd = cwd ? await this.realpath(cwd) : this.home;
-    } catch (error) {
-      if (cwd) { this.cwd = this.home; throw new Error(`Connected, but remote directory ${cwd} is not usable: ${(error as Error).message}. Using ${this.home}.`); }
-      throw error;
+      await this.session.connect(endpoint.route, endpoint.args.destination, prompter);
+      this.endpoint = endpoint;
+      try {
+        this.home = await this.realpath("~");
+        this.cwd = cwd ? await this.realpath(cwd) : this.home;
+      } catch (error) {
+        if (cwd) { this.cwd = this.home; throw new Error(`Connected, but remote directory ${cwd} is not usable: ${(error as Error).message}. Using ${this.home}.`); }
+        throw error;
+      }
+    } finally {
+      this.connecting--;
+      this.notify();
     }
   }
 
   disconnect(): void {
     this.session.disconnect();
     this.endpoint = undefined;
-    this.cwd = undefined;
     this.home = undefined;
+    this.cwd = undefined;
   }
 
   /** Resolve a directory on the remote to an absolute path, relative to the current cwd. */

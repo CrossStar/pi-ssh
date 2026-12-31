@@ -65,6 +65,8 @@
 
 - 用户决定：去掉输入框附近的横幅，改在底栏状态行、always-on 状态右边显示。Pi 底栏把所有插件状态按 key 排序放在同一行（`ao` < `pi-ssh`），位置不随小部件变化，彻底不跳。`statusLabel` 输出 `⇄ 主机 · 目录`，按状态着色；`createBanner`/`centerLine` 删除。此前的 belowEditor 方案（未推送的 `3a1c88f`）被取代。
 
+- 中立事件协议（用户同意放宽 DESIGN §8，见 §8.3 与决策 11）：`src/events.ts` 在 `pi.events` 上提供 `remote:rpc:ping`/`state`/`exec` 和 `remote:state` 广播，`session_start` 注册、`session_shutdown` 注销。exec 复用同一条连接（`Session.exec`，`/bin/sh -s`），stdin 写成脚本里的 base64 here-document（dash 会预读 stdin，脚本后再写入的字节会被吞掉，已在本机 dash 上确认）；超时用远端 GNU `timeout -k 2` 加本地兜底截止时间。`Runtime` 新增 `onChange`（session 状态和 cwd 变化）与 `settling`（connect 尚未确定 cwd 时不广播、不接受 exec）。`tests/events.test.ts` 14 项； moon 上用同样的脚本经 `ssh moon /bin/sh -s` 冒烟：400 KB stdin 完整、stdout/stderr/退出码正确、超时 124。
+
 ## 踩过的坑
 
 - **ssh2 快速命令丢退出码**：在 moon 上 3/15 次 `exit` 事件在 exec 回调之前就发出，监听不到。改为读取 `close` 事件的参数（ssh2 会重复携带退出码）。测试里加了 30 次快速命令的回归检查。
