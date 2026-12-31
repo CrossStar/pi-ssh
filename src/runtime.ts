@@ -136,9 +136,10 @@ export class Runtime {
   }
 
   disconnect(): void {
-    this.session.disconnect();
+    // Forget the endpoint before the session reports idle, so no listener sees "idle but still selected".
     this.endpoint = undefined;
     this.home = undefined;
+    this.session.disconnect();
     this.cwd = undefined;
   }
 

@@ -71,6 +71,17 @@ test("state: not connected, then connected with host and cwd", async () => {
   assert.deepEqual(await request(CHANNELS.state), { success: true, data: { connected: true, host: "box", cwd: "/srv/work" } });
 });
 
+test("state: while the link is down, the selected host is reported without host and cwd", async () => {
+  const { bus, request } = fakeBus();
+  const rt = bareRuntime();
+  registerRemoteEvents(bus, rt);
+  fakeConnected(rt, "box", "/srv/work");
+  Object.defineProperty(rt, "state", { get: () => ({ state: "reconnecting", label: "box", generation: 1 }), configurable: true });
+  assert.deepEqual(await request(CHANNELS.state), { success: true, data: { connected: false, selected: "box" } });
+  rt.endpoint = undefined;
+  assert.deepEqual(await request(CHANNELS.state), { success: true, data: { connected: false } });
+});
+
 test("exec: parameters are passed through, the result comes back in the reply", async () => {
   const { bus, request } = fakeBus();
   const rt = bareRuntime();

@@ -31,6 +31,12 @@ export interface RemoteState {
   host?: string;
   /** Absolute remote working directory. */
   cwd?: string;
+  /**
+   * Only when not connected: the host the tools are still routed to (connecting,
+   * reconnecting, offline). Tool calls made now wait for that host instead of
+   * running locally, so listeners should wait too rather than treat them as local.
+   */
+  selected?: string;
 }
 
 export interface ExecParams {
@@ -59,7 +65,8 @@ export type RpcReply<T> = { success: true; data: T } | { success: false; error: 
 /** The current state as the protocol reports it. Connected means usable now: link up and cwd settled. */
 export function remoteState(rt: Runtime): RemoteState {
   const host = rt.endpoint?.args.destination;
-  if (!host || rt.settling || rt.state.state !== "connected") return { connected: false };
+  if (!host) return { connected: false };
+  if (rt.settling || rt.state.state !== "connected") return { connected: false, selected: host };
   return { connected: true, host, ...(rt.cwd ? { cwd: rt.cwd } : {}) };
 }
 

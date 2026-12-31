@@ -246,7 +246,7 @@ pi-ssh 的系统提示和“命令仍在运行”的提示只用通用说法（�
 - 请求：`pi.events.emit(通道, { requestId, ...参数 })`
 - 回复：`pi.events.emit(\`${通道}:reply:${requestId}\`, { success: true, data } | { success: false, error })`
 
-`RemoteState` = `{ connected: boolean, host?: string, cwd?: string }`。`host` 与工具结果里的 `details.sshHost` 相同（`~/.ssh/config` 别名或输入的目标）；`cwd` 是远端工作目录的绝对路径。`connected` 表示此刻可用：连接正常且远端目录已确定；连接中、重连中、离线时都为 `false`，此时不带 `host` 和 `cwd`。
+`RemoteState` = `{ connected: boolean, host?: string, cwd?: string }`。`host` 与工具结果里的 `details.sshHost` 相同（`~/.ssh/config` 别名或输入的目标）；`cwd` 是远端工作目录的绝对路径。`connected` 表示此刻可用：连接正常且远端目录已确定；连接中、重连中、离线时都为 `false`，此时不带 `host` 和 `cwd`；但工具仍指向某台主机（这时调用的工具会等这台主机，不会改在本机执行）时带 `selected: <主机>`，监听者应等它恢复，而不是把工具调用当作本机操作。
 
 | 通道 | 参数 | 回复 `data` | 说明 |
 | --- | --- | --- | --- |
