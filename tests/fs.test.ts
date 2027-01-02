@@ -8,7 +8,7 @@ import { createCredentialCache, dial } from "../src/transport/dial.ts";
 import { HostKeyStore } from "../src/transport/hostkeys.ts";
 import { Session } from "../src/transport/session.ts";
 import { Jobs } from "../src/jobs/jobs.ts";
-import { registerFsTools, remotePath } from "../src/tools/fs.ts";
+import { isLocalSkillPath, registerFsTools, remotePath } from "../src/tools/fs.ts";
 import { remoteGrep, remoteFind } from "../src/fs/search.ts";
 import { startChaos, startServer, until } from "./helpers/fixtures.ts";
 
@@ -195,4 +195,18 @@ test("when not connected every tool runs locally against ctx.cwd", async () => {
   writeFileSync(join(local, "l.txt"), "local!\n");
   const r = await tools.get("read")!.execute("id", { path: "l.txt" }, undefined, undefined, { cwd: local });
   assert.match(r.content[0].text, /local!/);
+});
+
+test("read of a loaded skill's file stays local while connected, and is not marked remote", async () => {
+  const { rt } = await setup();
+  const skill = mkdtempSync(join(tmpdir(), "pi-ssh-skill-"));
+  writeFileSync(join(skill, "SKILL.md"), "local skill\n");
+  const tools = new Map<string, Tool>();
+  const { markRemote } = await import("../src/ui/badge.ts");
+  registerFsTools({ registerTool: (t: Tool) => tools.set(t.name, markRemote(rt, t as any)) } as any, rt, {} as any, process.platform, () => [skill]);
+  const r = await tools.get("read")!.execute("id", { path: join(skill, "SKILL.md") }, undefined, undefined, { cwd: "/nonexistent-local-cwd" });
+  assert.match(r.content[0].text, /local skill/);
+  assert.equal(r.details?.sshHost, undefined);
+  assert.equal(isLocalSkillPath(join(skill, "../x"), [skill]), false);
+  assert.equal(isLocalSkillPath("SKILL.md", [skill]), false);
 });

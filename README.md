@@ -2,7 +2,7 @@
 
 A [Pi](https://github.com/earendil-works/pi) extension that runs the agent's tools on a remote host over SSH, while the agent, the session and the model requests stay on your machine.
 
-Once connected, the built-in `bash`, `read`, `write`, `edit`, `grep`, `find` and `ls` work on the remote host, and so do `!` / `!!` shell commands. If you disconnect, they go back to local.
+Once connected, the built-in `bash`, `read`, `write`, `edit`, `grep`, `find` and `ls` work on the remote host, and so do `!` / `!!` shell commands. If you disconnect, they go back to local. One exception: `read` of a file inside a loaded skill's directory stays local, because the system prompt lists skills with their local paths.
 
 ## Why the agent stays local
 

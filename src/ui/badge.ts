@@ -9,7 +9,7 @@ import { formatMs } from "../transport/time.ts";
 export const REMOTE_TOOLS = new Set(["bash", "read", "write", "edit", "ls", "grep", "find"]);
 
 /** Where a call ran, stored in the result so resumed sessions show it too. */
-export interface RemoteMark { sshHost?: string }
+export interface RemoteMark { sshHost?: string; /** the tool chose to run here although connected (skill files) */ ranLocally?: boolean }
 
 const host = (rt: Runtime) => rt.endpoint?.args.destination;
 
@@ -27,6 +27,7 @@ export function markRemote<T extends ToolDefinition<any, any>>(rt: Runtime, def:
       if (!h) return run(id, params, signal, onUpdate, ctx);
       try {
         const r = await run(id, params, signal, onUpdate, ctx);
+        if ((r?.details as RemoteMark | undefined)?.ranLocally) return r;
         return { ...r, details: { ...(r?.details ?? {}), sshHost: h } };
       } catch (error) {
         return { content: [{ type: "text", text: (error as Error).message }], isError: true, details: { sshHost: h } };

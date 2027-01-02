@@ -37,9 +37,12 @@ export default function piSsh(pi: ExtensionAPI) {
   const tools = Object.create(pi, { registerTool: { value: (def: Parameters<ExtensionAPI["registerTool"]>[0]) => pi.registerTool(markRemote(rt, def)) } }) as ExtensionAPI;
   registerBash(tools, rt, jobs, { memory: config.memory });
   registerJobTool(pi, rt, jobs);
-  registerFsTools(tools, rt, jobs);
+  // Loaded skills' directories (local): reading their files stays local while connected.
+  let skillDirs: string[] = [];
+  registerFsTools(tools, rt, jobs, process.platform, () => skillDirs);
 
   pi.on("before_agent_start", (event) => {
+    skillDirs = (event.systemPromptOptions.skills ?? []).map((s) => s.baseDir);
     const sections = event.systemPromptOptions.sections ?? (event.systemPromptOptions.sections = {});
     const text = remoteSection(rt, config.memory);
     if (text) sections.remote_host = text;

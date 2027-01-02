@@ -65,7 +65,20 @@ function mapStrings<T>(v: T, f: (s: string) => string): T {
   return v;
 }
 
-export function registerFsTools(pi: ExtensionAPI, rt: Runtime, jobs: Jobs, platform: NodeJS.Platform = process.platform): RemoteFs {
+/**
+ * Skill files live on this machine: the system prompt lists them with local absolute paths.
+ * A read of a path inside a loaded skill's directory stays local even while connected.
+ */
+export function isLocalSkillPath(p: string, skillDirs: readonly string[]): boolean {
+  if (!posix.isAbsolute(p)) return false;
+  const norm = posix.normalize(p);
+  return skillDirs.some((d) => norm === d || norm.startsWith(d.endsWith("/") ? d : `${d}/`));
+}
+
+export function registerFsTools(
+  pi: ExtensionAPI, rt: Runtime, jobs: Jobs, platform: NodeJS.Platform = process.platform,
+  skillDirs: () => readonly string[] = () => [],
+): RemoteFs {
   const fs = new RemoteFs(rt.session, { quickMs: rt.settings.quickMs, verifyWaitMs: 120_000 });
   const here = process.cwd();
   const connected = () => (rt.endpoint && rt.cwd ? rt.cwd : undefined);
@@ -94,6 +107,10 @@ export function registerFsTools(pi: ExtensionAPI, rt: Runtime, jobs: Jobs, platf
     async execute(id, params, signal, onUpdate, ctx) {
       const cwd = connected();
       if (!cwd) return createReadToolDefinition(ctx.cwd).execute(id, params, signal, onUpdate, ctx);
+      if (isLocalSkillPath(params.path, skillDirs())) {
+        const r = await createReadToolDefinition(ctx.cwd).execute(id, params, signal, onUpdate, ctx);
+        return { ...r, details: { ...(r.details ?? {}), ranLocally: true } };
+      }
       const def = createReadToolDefinition(codec.encode(cwd), { operations: readOperations(fs, codec) });
       return viaBuiltin(def.execute.bind(def), cwd, id, params, signal, onUpdate, ctx);
     },
